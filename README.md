@@ -20,6 +20,7 @@ agent (MCP client) ──stdio or HTTP──▶ atto proxy ──stdio / streama
 - **Redaction**: values under secret-looking keys (`token`, `password`, `apiKey`, `authorization`, …, also as suffixes like `github_token`) and secret-looking strings (bearer tokens, `sk-…`, `ghp_…`, JWTs, AWS keys, private keys) are replaced with `[REDACTED]` before anything is stored. The real values are still forwarded upstream.
 - **Rules**: `deny` or `require-approval` by tool-name glob (optionally scoped by server, or applied to resource URIs / prompt names with `kind`). Denied calls never reach the upstream and are logged as `blocked`; approval calls wait for a click in the dashboard and are logged as `ok`, `rejected` or `timeout`.
 - **Replay**: `atto replay <id> --yes` or the dashboard's confirm-guarded button re-runs a recorded call and links the new entry to the original. Entries with redacted arguments and tools that are now denied cannot be replayed.
+- **Undo**: `atto undo <id> --yes` or the dashboard's Undo button reverses a call, either by running a configured **inverse tool** (e.g. `create_note` → `delete_note` with the new id taken from the result), an inverse **suggested by the upstream** in its result, or by restoring a **file snapshot** taken by the built-in filesystem guard. Undo entries link to the original, and an entry can only be undone once.
 - **Dashboard**: `atto ui` serves a single page (Alpine.js + Pico CSS, no build step) with sessions, search and filters, entry details with JSON and chain status, replay and pending approvals.
 
 ## Quick start
@@ -88,6 +89,48 @@ The hash chain catches edits and deletions in the middle of the log, but not som
 
 `atto verify` reports `truncated` (the log ends before the anchored entry) or `mismatch` (the anchored entry's hash changed) and exits 1. Use `atto verify --anchor <copy>` to check against a copy kept elsewhere, `--require-anchor` to fail when none exists, and `atto anchor` to write and print the current head (e.g. from cron into another system).
 
+## Undo
+
+Undo is always an explicit human action: `atto undo <id>` shows the plan, `--yes` runs it, and the dashboard asks for confirmation. Agent rules (`deny`, `require-approval`) don't apply to it, so a `deny *delete*` rule doesn't stop you undoing a `create_note`. The undo is logged as a new entry (session `atto-undo`) with `undoOf` pointing at the original.
+
+### Inverse tools
+
+```json
+"undo": {
+  "inverses": {
+    "create_note": { "tool": "delete_note", "args": { "id": "{{result.structuredContent.id}}" } },
+    "lumen-crm:add_tag": { "tool": "remove_tag", "args": { "contact": "{{args.contact}}", "tag": "{{args.tag}}" } },
+    "create_ticket": { "tool": "close_ticket", "args": { "key": "{{result.content[0].text | match:created (\\w+-\\d+)}}" } },
+    "create_event": { "tool": "delete_event", "server": "calendar", "args": { "id": "{{result.content[0].text | json:event.id}}" } }
+  },
+  "trustUpstreamHints": true
+}
+```
+
+- Keys are a tool name, or `server:tool` to scope to one upstream. The inverse runs on the same upstream unless `server` is set.
+- Templates read the original call's `args` and stored `result` with dot/bracket paths. A whole-value template keeps its type; `| match:<regex>` takes the first capture group and `| json:<path>` parses a JSON text and reads from it.
+- **Upstream hints**: a server can put `_meta: { "atto/undo": { "tool": "...", "arguments": { ... } } }` in a tool result. Atto uses it when no inverse is configured, unless `trustUpstreamHints` is `false`.
+- Undo is refused when there's no inverse, when the undo arguments would need values that were redacted in the log, when the stored result was truncated and the template needs it, for blocked, rejected or failed calls, and for entries that are already undone or are themselves undos. A failed undo can be retried.
+
+### File snapshots (filesystem guard)
+
+```json
+"undo": {
+  "fileGuard": {
+    "roots": ["./workspace"],
+    "tools": ["write_file", "edit_file", "create_file"],
+    "pathArgs": ["path", "file_path"],
+    "server": "orbit-files",
+    "maxBytes": 1048576
+  }
+}
+```
+
+- Before a matching tool runs, Atto saves the file it's about to change (or notes that it doesn't exist yet). Undo puts the old content back, or deletes the file if the call created it.
+- Only paths that resolve inside `roots` are touched, with symlinks and `..` resolved, both when snapshotting and when restoring. Relative paths are resolved against the first root, so give upstreams absolute paths or root them in the same directory.
+- If the file changed again after the call, undo refuses rather than overwrite newer work; `atto undo <id> --yes --force` overrides that.
+- Files over `maxBytes` aren't snapshotted. Snapshots live in the database (`snapshots` table) and aren't part of the hash chain; the undo itself is.
+
 ## Remote agents (HTTP)
 
 ```bash
@@ -133,6 +176,7 @@ Without `npm link`, use `"command": "node"` and `"args": ["/path/to/atto/dist/cl
 | `atto verify [--anchor file] [--require-anchor]` | Check the hash chain and the anchor; exits 1 if the log was tampered with or truncated. |
 | `atto anchor` | Write the current head to the anchor file and print it. |
 | `atto replay <entryId> --yes` | Re-run a recorded call (real side effects). |
+| `atto undo <entryId> [--yes] [--force]` | Show the undo plan; with `--yes`, undo the call. |
 | `atto log [-n 20] [-f] [--json]` | Show or follow recent entries. |
 | `atto seed-demo` | Record sample calls through the demo upstreams. |
 
@@ -143,19 +187,20 @@ All commands take `-c, --config <path>`.
 - The anchor is only as trustworthy as where it lives: someone who can rewrite both the database and the anchor file can hide changes. Use the webhook or keep a copy elsewhere.
 - Approvals live in a separate mutable table; only the outcome is chained.
 - Replay is a re-run, not an undo. List calls are not replayable.
+- Undo only reverses what it knows about: a configured or hinted inverse tool, or one file snapshot. It doesn't follow side effects inside the upstream (emails sent, money moved), and file snapshots cover single files written by matching tools, not shell commands or directory moves.
 - Resource subscriptions, completions, sampling and elicitation are not proxied yet.
 - The HTTP downstream has one shared token (no per-agent tokens or OAuth yet).
 
 ## Development
 
 ```bash
-npm test          # vitest: chain, anchor, redaction, rules, proxy (tools, resources, prompts) via in-process fake upstreams, HTTP downstream, replay, dashboard API
+npm test          # vitest: chain, anchor, redaction, rules, proxy (tools, resources, prompts) via in-process fake upstreams, HTTP downstream, replay, undo (inverses, hints, file guard), dashboard API
 npm run typecheck
 ```
 
 ## Roadmap ideas
 
-- Undo: per-tool inverse actions (e.g. `create_note` ↔ `delete_note`) and snapshots for file/DB tools.
+- Undo for databases (transaction log / row snapshots) and multi-step undo of a whole session.
 - Signed checkpoints for the anchor.
 - Per-agent tokens / OAuth for the HTTP downstream.
 - Alerts (webhook/email) on blocked or risky calls; team accounts and retention for a hosted version.
