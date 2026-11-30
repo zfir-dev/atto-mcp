@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+import { Command } from "commander";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { defaultConfigPath, loadConfig } from "./config.js";
+import { createProxyServer } from "./proxy.js";
+import { makeRedactor } from "./redact.js";
+import { replayEntry, ReplayError } from "./replay.js";
+import { AttoStore, type Entry } from "./store.js";
+import { connectUpstreams } from "./upstreams.js";
+import { startUi } from "./ui/server.js";
+import { VERSION } from "./version.js";
+
+const err = (msg: string) => process.stderr.write(msg + "\n");
+
+function formatEntry(e: Entry): string {
+  const time = e.ts.replace("T", " ").replace(/\.\d+Z$/, "Z");
+  const status = e.status.toUpperCase().padEnd(8);
+  const args = JSON.stringify(e.args);
+  const shortArgs = args.length > 80 ? args.slice(0, 77) + "..." : args;
+  return `${time}  ${status} ${e.server}/${e.tool} ${shortArgs}  ${e.durationMs}ms  ${e.id}${e.replayOf ? `  (replay of ${e.replayOf})` : ""}`;
+}
+
+const program = new Command()
+  .name("atto")
+  .description("Action log for AI agents. See everything your AI agent did, and undo the bad part.")
+  .version(VERSION)
+  .option("-c, --config <path>", "path to atto.config.json (or set ATTO_CONFIG)", defaultConfigPath());
+
+const open = () => {
+  const config = loadConfig(program.opts().config);
+  return { config, store: new AttoStore(config.dbPath) };
+};
+
+program
+  .command("proxy")
+  .description("run the MCP proxy on stdio (point your MCP client at this)")
+  .option("--session <id>", "session id to record (default: random per run)")
+  .action(async (o: { session?: string }) => {
+    const { config, store } = open();
+    const upstreams = await connectUpstreams(config);
+    if (!upstreams.length) err("[atto] warning: no upstreams connected; the agent will see no tools");
+    const { server, sessionId } = createProxyServer({
+      upstreams,
+      store,
+      redact: makeRedactor(config.redact),
+      rules: config.rules,
+      toolPrefix: config.toolPrefix,
+      agent: config.agent,
+      sessionId: o.session,
+      approvalTimeoutMs: config.approvalTimeoutMs,
+    });
+    await server.connect(new StdioServerTransport());
+    err(`[atto] proxy ready: ${upstreams.map((u) => u.name).join(", ") || "no upstreams"}; session ${sessionId}; log ${config.dbPath}`);
+    const shutdown = async () => {
+      await Promise.all(upstreams.map((u) => u.close().catch(() => {})));
+      store.close();
+      process.exit(0);
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+    process.stdin.on("close", shutdown);
+  });
+
+program
+  .command("ui")
+  .description("serve the dashboard")
+  .option("-p, --port <port>", "port", "4545")
+  .option("--host <host>", "interface to bind (keep 127.0.0.1 unless you know why)", "127.0.0.1")
+  .action(async (o: { port: string; host: string }) => {
+    const { config, store } = open();
+    const ui = await startUi({ store, config, host: o.host, port: Number(o.port) });
+    err(`[atto] dashboard on ${ui.url}  (log ${config.dbPath})`);
+  });
+
+program
+  .command("verify")
+  .description("check the hash chain; exits 1 if the log was tampered with")
+  .action(() => {
+    const { store } = open();
+    const r = store.verify();
+    if (r.ok) {
+      console.log(`OK  ${r.count} entries, chain intact. Head ${r.headHash}`);
+    } else {
+      console.log(`BROKEN at entry #${r.brokenAt!.seq} (${r.brokenAt!.id}): ${r.brokenAt!.reason}`);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("replay <entryId>")
+  .description("re-run a recorded tool call against its upstream (real side effects!)")
+  .option("-y, --yes", "confirm that you want to re-run the call")
+  .action(async (entryId: string, o: { yes?: boolean }) => {
+    const { config, store } = open();
+    const original = store.get(entryId);
+    if (original) err(`Replaying ${original.server}/${original.tool} ${JSON.stringify(original.args)}`);
+    try {
+      const entry = await replayEntry({ store, config, entryId, confirm: !!o.yes });
+      console.log(formatEntry(entry));
+      console.log(JSON.stringify(entry.result ?? entry.error, null, 2));
+      if (entry.status !== "ok") process.exitCode = 1;
+    } catch (e) {
+      if (e instanceof ReplayError) {
+        err(e.message);
+        process.exitCode = 2;
+      } else throw e;
+    }
+  });
+
+program
+  .command("log")
+  .description("show recent entries (use -f to follow)")
+  .option("-n, --lines <n>", "how many entries", "20")
+  .option("-f, --follow", "keep printing new entries")
+  .option("--json", "one JSON object per line")
+  .action(async (o: { lines: string; follow?: boolean; json?: boolean }) => {
+    const { store } = open();
+    const print = (e: Entry) => console.log(o.json ? JSON.stringify(e) : formatEntry(e));
+    const recent = store.latest(Number(o.lines));
+    recent.forEach(print);
+    if (!o.follow) return;
+    let last = recent.at(-1)?.seq ?? store.latest(1).at(-1)?.seq ?? 0;
+    setInterval(() => {
+      for (const e of store.since(last)) {
+        print(e);
+        last = e.seq;
+      }
+    }, 1000);
+  });
+
+program
+  .command("seed-demo")
+  .description("record sample calls through the proxy using the demo upstreams (for trying the dashboard)")
+  .action(async () => {
+    const { config, store } = open();
+    const { seedDemo } = await import("./demo/seed.js");
+    const n = await seedDemo(config, store);
+    console.log(`Recorded ${n} demo entries in ${config.dbPath}`);
+  });
+
+program.parseAsync().catch((e) => {
+  err(`atto: ${(e as Error).message}`);
+  process.exit(1);
+});
