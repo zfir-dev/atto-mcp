@@ -5,6 +5,7 @@ import { createProxyServer } from "../proxy.js";
 import { makeRedactor } from "../redact.js";
 import type { AttoStore } from "../store.js";
 import { connectUpstreams } from "../upstreams.js";
+import { fileGuardHook } from "../guard.js";
 
 /**
  * Drives real calls through the proxy against the configured (demo) upstreams,
@@ -25,6 +26,7 @@ export async function seedDemo(config: LoadedConfig, store: AttoStore): Promise<
       logLists: config.logLists,
       maxStoredResultBytes: config.maxStoredResultBytes,
       approvalTimeoutMs: 5000,
+      beforeTool: fileGuardHook(config.undo.fileGuard, config.baseDir, store),
       approvalPollMs: 50,
     });
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -68,6 +70,8 @@ export async function seedDemo(config: LoadedConfig, store: AttoStore): Promise<
       [p("acme-notes", "search_notes"), { query: "kickoff" }],
       [p("acme-notes", "share_note"), { id: "n1", email: "maya@example.com", apiKey: "sk-demo-1234567890abcdefXYZ" }],
       [p("acme-notes", "delete_note"), { id: "n2" }],
+      [p("sandbox-files", "write_file"), { path: "todo.md", content: "- ship atto\n- write the changelog\n" }],
+      [p("sandbox-files", "write_file"), { path: "todo.md", content: "(agent replaced the whole list)\n" }],
     ],
     "approved",
   );
