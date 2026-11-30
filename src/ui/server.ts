@@ -92,6 +92,7 @@ export function createUiServer(opts: UiOptions) {
       if (req.method === "GET" && path === "/api/entries") {
         const q = url.searchParams;
         const entries = store.list({
+          kind: q.get("kind") || undefined,
           tool: q.get("tool") || undefined,
           server: q.get("server") || undefined,
           status: q.get("status") || undefined,

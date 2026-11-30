@@ -48,6 +48,8 @@ program
       redact: makeRedactor(config.redact),
       rules: config.rules,
       toolPrefix: config.toolPrefix,
+      logLists: config.logLists,
+      maxStoredResultBytes: config.maxStoredResultBytes,
       agent: config.agent,
       sessionId: o.session,
       approvalTimeoutMs: config.approvalTimeoutMs,

@@ -22,6 +22,8 @@ export async function seedDemo(config: LoadedConfig, store: AttoStore): Promise<
       redact: makeRedactor(config.redact),
       rules: config.rules,
       toolPrefix: config.toolPrefix,
+      logLists: config.logLists,
+      maxStoredResultBytes: config.maxStoredResultBytes,
       approvalTimeoutMs: 5000,
       approvalPollMs: 50,
     });
@@ -36,7 +38,15 @@ export async function seedDemo(config: LoadedConfig, store: AttoStore): Promise<
     }, 100);
     for (const [name, args] of calls) {
       try {
-        await client.callTool({ name, arguments: args });
+        if (name === "@resources") {
+          const { resources } = await client.listResources();
+          if (resources[0]) await client.readResource({ uri: resources[0].uri });
+        } else if (name === "@prompt") {
+          await client.listPrompts();
+          await client.getPrompt({ name: "summarize_notes", arguments: args as Record<string, string> });
+        } else {
+          await client.callTool({ name, arguments: args });
+        }
       } catch {
         // errors are recorded by the proxy
       }
@@ -51,6 +61,8 @@ export async function seedDemo(config: LoadedConfig, store: AttoStore): Promise<
     "claude-desktop-demo",
     [
       [p("acme-notes", "list_notes"), {}],
+      ["@resources", {}],
+      ["@prompt", { topic: "kickoff" }],
       [p("acme-notes", "create_note"), { title: "Release checklist", body: "Tag v0.3, update the changelog for Pinecrest" }],
       [p("weather-demo", "get_forecast"), { city: "Port Louis" }],
       [p("acme-notes", "search_notes"), { query: "kickoff" }],

@@ -27,7 +27,8 @@ export async function replayEntry(opts: ReplayOptions): Promise<Entry> {
   if (containsRedacted(original.args)) {
     throw new ReplayError("This entry's arguments were redacted when logged, so it cannot be replayed faithfully.");
   }
-  const decision = evaluateRules(opts.config.rules, original.server, original.tool);
+  if (original.server === "*" || original.tool.endsWith("/list")) throw new ReplayError("List calls are not replayable.");
+  const decision = evaluateRules(opts.config.rules, original.server, original.tool, original.kind);
   if (decision.action === "deny") {
     throw new ReplayError(`Replay refused: ${original.tool} matches deny rule "${decision.rule.match}".`);
   }
@@ -40,23 +41,33 @@ export async function replayEntry(opts: ReplayOptions): Promise<Entry> {
   const redact = makeRedactor(opts.config.redact);
   const started = performance.now();
   try {
-    const result = (await conn.client.callTool({
-      name: original.tool,
-      arguments: (original.args ?? {}) as Record<string, unknown>,
-    })) as CallToolResult;
+    const args = (original.args ?? {}) as Record<string, unknown>;
+    let result: unknown;
+    let isError = false;
+    if (original.kind === "resource") {
+      result = await conn.client.readResource({ uri: String(args.uri ?? original.tool) });
+    } else if (original.kind === "prompt") {
+      result = await conn.client.getPrompt({ name: original.tool, arguments: args as Record<string, string> });
+    } else {
+      const r = (await conn.client.callTool({ name: original.tool, arguments: args })) as CallToolResult;
+      result = r;
+      isError = !!r.isError;
+    }
     return opts.store.append({
+      kind: original.kind,
       sessionId: REPLAY_SESSION,
       agent: "atto-replay",
       server: original.server,
       tool: original.tool,
       args: original.args,
       result: redact(result),
-      status: result.isError ? "error" : "ok",
+      status: isError ? "error" : "ok",
       durationMs: performance.now() - started,
       replayOf: original.id,
     });
   } catch (err) {
     return opts.store.append({
+      kind: original.kind,
       sessionId: REPLAY_SESSION,
       agent: "atto-replay",
       server: original.server,
