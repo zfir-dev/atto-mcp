@@ -174,7 +174,7 @@
             </div>
           </template>
           <template x-if="confirmUndo">
-            <div>
+            <div style="text-align:left">
               <p><strong>Undo this action?</strong></p>
               <template x-if="detail.undo.plan?.type === 'inverse'">
                 <div>
@@ -195,7 +195,7 @@
           </template>
           <p x-show="undoError"><del x-text="undoError"></del></p>
           <template x-if="confirmReplay && !confirmUndo">
-            <div>
+            <div style="text-align:left">
               <p><strong>Replay runs the real tool again</strong> with the same arguments, side effects included.</p>
               <label><input type="checkbox" x-model="replayAck"> I understand, run it again</label>
               <div role="group">
