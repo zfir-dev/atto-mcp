@@ -166,6 +166,7 @@ function rowToEntry(r: EntryRow): Entry {
  */
 export class AttoStore {
   readonly db: DatabaseSync;
+  private listeners: Array<(entry: Entry) => void> = [];
 
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -213,6 +214,25 @@ export class AttoStore {
 
   close(): void {
     this.db.close();
+  }
+
+  /** Called after every successful append (used for anchoring). Returns an unsubscribe function. */
+  onAppend(listener: (entry: Entry) => void): () => void {
+    this.listeners.push(listener);
+    return () => {
+      this.listeners = this.listeners.filter((l) => l !== listener);
+    };
+  }
+
+  getBySeq(seq: number): Entry | undefined {
+    const row = this.db.prepare("SELECT * FROM entries WHERE seq = ?").get(seq) as EntryRow | undefined;
+    return row ? rowToEntry(row) : undefined;
+  }
+
+  /** The newest entry, or undefined for an empty log. */
+  head(): Entry | undefined {
+    const row = this.db.prepare("SELECT * FROM entries ORDER BY seq DESC LIMIT 1").get() as EntryRow | undefined;
+    return row ? rowToEntry(row) : undefined;
   }
 
   append(input: NewEntry): Entry {
@@ -263,9 +283,17 @@ export class AttoStore {
           hash,
         );
       this.db.exec("COMMIT");
-      return { ...content, seq: Number(info.lastInsertRowid), prevHash, hash };
+      const entry = { ...content, seq: Number(info.lastInsertRowid), prevHash, hash };
+      for (const l of this.listeners) {
+        try {
+          l(entry);
+        } catch (err) {
+          process.stderr.write(`[atto] append listener failed: ${(err as Error).message}\n`);
+        }
+      }
+      return entry;
     } catch (err) {
-      this.db.exec("ROLLBACK");
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
       throw err;
     }
   }

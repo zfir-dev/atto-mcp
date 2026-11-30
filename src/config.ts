@@ -30,6 +30,21 @@ const RuleSchema = z.object({
   reason: z.string().optional(),
 });
 
+const AnchorSchema = z
+  .object({
+    /** Anchor file; default "<db>.anchor.json". Keep a copy somewhere else (or use the webhook) for real protection. false disables it. */
+    file: z.union([z.string(), z.literal(false)]).optional(),
+    /** Optional remote anchor: POSTs {seq, headHash, count, updatedAt}. Header values may use ${VAR}. */
+    webhook: z
+      .object({
+        url: z.string().url(),
+        headers: z.record(z.string(), z.string()).optional(),
+        minIntervalMs: z.number().int().nonnegative().default(1000),
+      })
+      .optional(),
+  })
+  .prefault({});
+
 export const ConfigSchema = z.object({
   /** SQLite file, relative to the config file. */
   db: z.string().default("./atto.db"),
@@ -46,6 +61,7 @@ export const ConfigSchema = z.object({
   rules: z.array(RuleSchema).default([]),
   /** How long a require-approval call waits for a decision in the dashboard. */
   approvalTimeoutMs: z.number().int().positive().default(120_000),
+  anchor: AnchorSchema,
   upstreams: z.record(z.string().regex(/^[A-Za-z0-9_-]+$/, "upstream names may only use letters, digits, - and _"), UpstreamSchema),
 });
 
@@ -59,6 +75,8 @@ export interface LoadedConfig extends AttoConfig {
   baseDir: string;
   /** Absolute database path. */
   dbPath: string;
+  /** Absolute anchor file path, or undefined when disabled. */
+  anchorPath?: string;
 }
 
 export function defaultConfigPath(): string {
@@ -75,7 +93,13 @@ export function parseConfig(raw: unknown, path = resolve("atto.config.json")): L
   const cfg = result.data;
   const db = cfg.db.startsWith("~/") ? join(homedir(), cfg.db.slice(2)) : cfg.db;
   const dbPath = db === ":memory:" ? ":memory:" : isAbsolute(db) ? db : resolve(baseDir, db);
-  return { ...cfg, path, baseDir, dbPath };
+  const expand = (p: string) => (p.startsWith("~/") ? join(homedir(), p.slice(2)) : p);
+  let anchorPath: string | undefined;
+  if (cfg.anchor.file !== false && dbPath !== ":memory:") {
+    const f = cfg.anchor.file ? expand(cfg.anchor.file) : `${dbPath}.anchor.json`;
+    anchorPath = isAbsolute(f) ? f : resolve(baseDir, f);
+  }
+  return { ...cfg, path, baseDir, dbPath, anchorPath };
 }
 
 export function loadConfig(path = defaultConfigPath()): LoadedConfig {

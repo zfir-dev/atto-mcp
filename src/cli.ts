@@ -6,6 +6,7 @@ import { createProxyServer } from "./proxy.js";
 import { makeRedactor } from "./redact.js";
 import { replayEntry, ReplayError } from "./replay.js";
 import { AttoStore, type Entry } from "./store.js";
+import { attachAnchor, checkAnchor, readAnchor, anchorFromEntry, writeAnchor } from "./anchor.js";
 import { connectUpstreams } from "./upstreams.js";
 import { startUi } from "./ui/server.js";
 import { VERSION } from "./version.js";
@@ -28,7 +29,9 @@ const program = new Command()
 
 const open = () => {
   const config = loadConfig(program.opts().config);
-  return { config, store: new AttoStore(config.dbPath) };
+  const store = new AttoStore(config.dbPath);
+  const anchor = attachAnchor(store, { filePath: config.anchorPath, webhook: config.anchor.webhook });
+  return { config, store, anchor };
 };
 
 program
@@ -36,7 +39,7 @@ program
   .description("run the MCP proxy on stdio (point your MCP client at this)")
   .option("--session <id>", "session id to record (default: random per run)")
   .action(async (o: { session?: string }) => {
-    const { config, store } = open();
+    const { config, store, anchor } = open();
     const upstreams = await connectUpstreams(config);
     if (!upstreams.length) err("[atto] warning: no upstreams connected; the agent will see no tools");
     const { server, sessionId } = createProxyServer({
@@ -52,6 +55,7 @@ program
     await server.connect(new StdioServerTransport());
     err(`[atto] proxy ready: ${upstreams.map((u) => u.name).join(", ") || "no upstreams"}; session ${sessionId}; log ${config.dbPath}`);
     const shutdown = async () => {
+      await anchor.flush();
       await Promise.all(upstreams.map((u) => u.close().catch(() => {})));
       store.close();
       process.exit(0);
@@ -74,9 +78,11 @@ program
 
 program
   .command("verify")
-  .description("check the hash chain; exits 1 if the log was tampered with")
-  .action(() => {
-    const { store } = open();
+  .description("check the hash chain and the anchor; exits 1 if the log was tampered with or truncated")
+  .option("--anchor <file>", "compare against this anchor file (e.g. a copy kept elsewhere)")
+  .option("--require-anchor", "fail when no anchor is found")
+  .action((o: { anchor?: string; requireAnchor?: boolean }) => {
+    const { store, config } = open();
     const r = store.verify();
     if (r.ok) {
       console.log(`OK  ${r.count} entries, chain intact. Head ${r.headHash}`);
@@ -84,6 +90,23 @@ program
       console.log(`BROKEN at entry #${r.brokenAt!.seq} (${r.brokenAt!.id}): ${r.brokenAt!.reason}`);
       process.exitCode = 1;
     }
+    const anchorFile = o.anchor ?? config.anchorPath;
+    const a = checkAnchor(store, anchorFile ? readAnchor(anchorFile) : undefined);
+    console.log(`${a.status === "ok" ? "OK " : a.status === "missing" ? "-- " : "BAD"} anchor: ${a.message}`);
+    if (a.status === "truncated" || a.status === "mismatch" || (a.status === "missing" && o.requireAnchor)) process.exitCode = 1;
+  });
+
+program
+  .command("anchor")
+  .description("write the current head to the anchor file now (and print it, to keep a copy elsewhere)")
+  .action(async () => {
+    const { store, config, anchor } = open();
+    const head = store.head();
+    if (!head) return console.log("Log is empty; nothing to anchor.");
+    const a = anchorFromEntry(head);
+    if (config.anchorPath) writeAnchor(config.anchorPath, a);
+    console.log(JSON.stringify(a));
+    await anchor.flush();
   });
 
 program
@@ -91,7 +114,7 @@ program
   .description("re-run a recorded tool call against its upstream (real side effects!)")
   .option("-y, --yes", "confirm that you want to re-run the call")
   .action(async (entryId: string, o: { yes?: boolean }) => {
-    const { config, store } = open();
+    const { config, store, anchor } = open();
     const original = store.get(entryId);
     if (original) err(`Replaying ${original.server}/${original.tool} ${JSON.stringify(original.args)}`);
     try {
@@ -105,6 +128,7 @@ program
         process.exitCode = 2;
       } else throw e;
     }
+    await anchor.flush();
   });
 
 program
@@ -132,10 +156,11 @@ program
   .command("seed-demo")
   .description("record sample calls through the proxy using the demo upstreams (for trying the dashboard)")
   .action(async () => {
-    const { config, store } = open();
+    const { config, store, anchor } = open();
     const { seedDemo } = await import("./demo/seed.js");
     const n = await seedDemo(config, store);
     console.log(`Recorded ${n} demo entries in ${config.dbPath}`);
+    await anchor.flush();
   });
 
 program.parseAsync().catch((e) => {

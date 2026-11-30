@@ -23,6 +23,11 @@
             </span>
           </template>
         </li>
+        <li x-show="overview.anchor">
+          <ins x-show="overview.anchor?.status === 'ok'" :data-tooltip="overview.anchor?.message">Anchored</ins>
+          <del x-show="overview.anchor?.status === 'truncated' || overview.anchor?.status === 'mismatch'" x-text="overview.anchor?.message"></del>
+          <small x-show="overview.anchor?.status === 'missing'" :data-tooltip="overview.anchor?.message">No anchor</small>
+        </li>
         <li><label><input type="checkbox" role="switch" x-model="live"> Live</label></li>
       </ul>
     </nav>
