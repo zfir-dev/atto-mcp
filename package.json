@@ -1,0 +1,34 @@
+{
+  "name": "atto",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Action log for AI agents: an MCP proxy that records every tool call in a tamper-evident log, with replay and a small dashboard.",
+  "type": "module",
+  "bin": {
+    "atto": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "public"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "demo": "npm run build && node dist/cli.js seed-demo -c examples/atto.config.json && node dist/cli.js ui -c examples/atto.config.json"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "commander": "^15.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
