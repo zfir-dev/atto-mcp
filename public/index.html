@@ -168,9 +168,12 @@
         </template>
         <footer>
           <template x-if="!confirmReplay && !confirmUndo">
+            <div>
             <div role="group">
               <button class="secondary" @click="confirmReplay = true; replayError = ''">Replay this call…</button>
-              <button class="contrast" :disabled="!detail.undo.ok" :data-tooltip="detail.undo.ok ? null : detail.undo.reason" @click="confirmUndo = true; undoError = ''">Undo…</button>
+              <button class="contrast" :disabled="!detail.undo.ok" @click="confirmUndo = true; undoError = ''">Undo…</button>
+            </div>
+            <small x-show="!detail.undo.ok" x-text="`Can't undo: ${detail.undo.reason}`"></small>
             </div>
           </template>
           <template x-if="confirmUndo">
