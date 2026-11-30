@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atto · agent action log</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.9/dist/cdn.min.js"></script>
+</head>
+<body x-data="atto()" x-init="init()">
+  <header class="container">
+    <nav>
+      <ul>
+        <li><strong>Atto</strong></li>
+        <li><small>See everything your AI agent did, and undo the bad part.</small></li>
+      </ul>
+      <ul>
+        <li>
+          <template x-if="overview.verify">
+            <span>
+              <ins x-show="overview.verify.ok" x-text="`Chain intact · ${overview.verify.count} entries`"></ins>
+              <del x-show="!overview.verify.ok" x-text="overview.verify.brokenAt ? `Chain broken at #${overview.verify.brokenAt.seq}` : ''"></del>
+            </span>
+          </template>
+        </li>
+        <li><label><input type="checkbox" role="switch" x-model="live"> Live</label></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main class="container">
+    <template x-if="overview.pendingApprovals && overview.pendingApprovals.length">
+      <article>
+        <header><strong>Waiting for your approval</strong></header>
+        <template x-for="a in overview.pendingApprovals" :key="a.id">
+          <div class="grid">
+            <div>
+              <strong x-text="`${a.server}/${a.tool}`"></strong>
+              <small x-text="`${a.agent ?? ''} · ${fmt(a.createdAt)}`"></small>
+              <pre><code x-text="pretty(a.args)"></code></pre>
+            </div>
+            <div role="group">
+              <button @click="decide(a.id, 'approved')">Approve</button>
+              <button class="secondary" @click="decide(a.id, 'rejected')">Reject</button>
+            </div>
+          </div>
+        </template>
+      </article>
+    </template>
+
+    <div role="group">
+      <button :class="tab === 'entries' ? '' : 'outline'" @click="tab = 'entries'">Actions</button>
+      <button :class="tab === 'sessions' ? '' : 'outline'" @click="tab = 'sessions'">Sessions</button>
+    </div>
+
+    <section x-show="tab === 'entries'">
+      <div class="grid">
+        <input type="search" placeholder="Search args, results, errors…" x-model.debounce.300ms="filters.q" @input.debounce.300ms="load()">
+        <select x-model="filters.server" @change="load()">
+          <option value="">All servers</option>
+          <template x-for="s in overview.facets?.servers ?? []" :key="s"><option :value="s" x-text="s"></option></template>
+        </select>
+        <select x-model="filters.tool" @change="load()">
+          <option value="">All tools</option>
+          <template x-for="t in overview.facets?.tools ?? []" :key="t"><option :value="t" x-text="t"></option></template>
+        </select>
+        <select x-model="filters.status" @change="load()">
+          <option value="">Any status</option>
+          <template x-for="s in ['ok','error','blocked','rejected','timeout']" :key="s"><option :value="s" x-text="s"></option></template>
+        </select>
+      </div>
+      <p x-show="filters.session">
+        <small>Session <code x-text="filters.session"></code> · <a href="#" @click.prevent="filters.session=''; load()">show all</a></small>
+      </p>
+      <div class="overflow-auto">
+        <table class="striped">
+          <thead>
+            <tr><th>Time</th><th>Agent</th><th>Server</th><th>Tool</th><th>Status</th><th>Duration</th><th>Chain</th></tr>
+          </thead>
+          <tbody>
+            <template x-for="e in entries" :key="e.id">
+              <tr @click="openEntry(e.id)" style="cursor:pointer">
+                <td><small x-text="fmt(e.ts)"></small></td>
+                <td x-text="e.agent"></td>
+                <td x-text="e.server"></td>
+                <td><code x-text="e.tool"></code> <small x-show="e.replayOf">↻ replay</small></td>
+                <td><span x-html="badge(e.status)"></span></td>
+                <td x-text="`${e.durationMs} ms`"></td>
+                <td x-text="e.chain === 'valid' ? '✓' : '✗'"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <p x-show="!entries.length"><em>No actions recorded yet.</em></p>
+    </section>
+
+    <section x-show="tab === 'sessions'">
+      <table class="striped">
+        <thead><tr><th>Session</th><th>Agent</th><th>Started</th><th>Last action</th><th>Actions</th><th>Errors</th><th>Blocked</th></tr></thead>
+        <tbody>
+          <template x-for="s in overview.sessions ?? []" :key="s.sessionId">
+            <tr @click="filters.session = s.sessionId; tab = 'entries'; load()" style="cursor:pointer">
+              <td><code x-text="s.sessionId.slice(0, 8)"></code></td>
+              <td x-text="s.agent"></td>
+              <td><small x-text="fmt(s.firstTs)"></small></td>
+              <td><small x-text="fmt(s.lastTs)"></small></td>
+              <td x-text="s.count"></td>
+              <td x-text="s.errors"></td>
+              <td x-text="s.blocked"></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <dialog :open="!!detail">
+    <template x-if="detail">
+      <article>
+        <header>
+          <button aria-label="Close" rel="prev" @click="detail = null; confirmReplay = false"></button>
+          <strong x-text="`${detail.entry.server}/${detail.entry.tool}`"></strong>
+          <span x-html="badge(detail.entry.status)"></span>
+        </header>
+        <p>
+          <small>
+            <span x-text="fmt(detail.entry.ts)"></span> ·
+            <span x-text="detail.entry.agent"></span> ·
+            session <code x-text="detail.entry.sessionId.slice(0, 8)"></code> ·
+            <span x-text="`${detail.entry.durationMs} ms`"></span>
+          </small>
+        </p>
+        <p x-show="detail.entry.replayOf"><small>Replay of <a href="#" @click.prevent="openEntry(detail.entry.replayOf)" x-text="detail.entry.replayOf"></a></small></p>
+        <h6>Arguments</h6>
+        <pre><code x-text="pretty(detail.entry.args)"></code></pre>
+        <h6 x-text="detail.entry.error ? 'Error' : 'Result'"></h6>
+        <pre><code x-text="detail.entry.error ?? pretty(detail.entry.result)"></code></pre>
+        <h6>Chain</h6>
+        <p>
+          <ins x-show="detail.entry.chain === 'valid'">Valid: this entry and everything before it match their hashes.</ins>
+          <del x-show="detail.entry.chain === 'tampered'">Tampered: this entry no longer matches its hash.</del>
+          <mark x-show="detail.entry.chain === 'after-break'">Unverifiable: the chain is broken earlier in the log.</mark>
+        </p>
+        <small>#<span x-text="detail.entry.seq"></span> · hash <code x-text="detail.entry.hash.slice(0, 16) + '…'"></code> · prev <code x-text="detail.entry.prevHash.slice(0, 16) + '…'"></code></small>
+        <template x-if="detail.replays.length">
+          <div>
+            <h6>Replays</h6>
+            <ul>
+              <template x-for="r in detail.replays" :key="r.id">
+                <li><a href="#" @click.prevent="openEntry(r.id)" x-text="`${fmt(r.ts)} · ${r.status}`"></a></li>
+              </template>
+            </ul>
+          </div>
+        </template>
+        <footer>
+          <template x-if="!confirmReplay">
+            <button class="secondary" @click="confirmReplay = true; replayError = ''">Replay this call…</button>
+          </template>
+          <template x-if="confirmReplay">
+            <div>
+              <p><strong>Replay runs the real tool again</strong> with the same arguments, side effects included.</p>
+              <label><input type="checkbox" x-model="replayAck"> I understand, run it again</label>
+              <div role="group">
+                <button class="outline" @click="confirmReplay = false; replayAck = false">Cancel</button>
+                <button :disabled="!replayAck" :aria-busy="replaying" @click="replay(detail.entry.id)">Replay now</button>
+              </div>
+            </div>
+          </template>
+          <p x-show="replayError"><del x-text="replayError"></del></p>
+        </footer>
+      </article>
+    </template>
+  </dialog>
+
+  <script>
+    function atto() {
+      return {
+        tab: "entries",
+        live: true,
+        overview: {},
+        entries: [],
+        filters: { q: "", server: "", tool: "", status: "", session: "" },
+        detail: null,
+        confirmReplay: false,
+        replayAck: false,
+        replaying: false,
+        replayError: "",
+        async init() {
+          await this.refresh();
+          setInterval(() => { if (this.live && !this.detail) this.refresh(); }, 3000);
+        },
+        async refresh() {
+          this.overview = await (await fetch("/api/overview")).json();
+          await this.load();
+        },
+        async load() {
+          const p = new URLSearchParams();
+          for (const [k, v] of Object.entries(this.filters)) if (v) p.set(k, v);
+          this.entries = (await (await fetch("/api/entries?" + p)).json()).entries;
+        },
+        async openEntry(id) {
+          this.confirmReplay = false; this.replayAck = false; this.replayError = "";
+          this.detail = await (await fetch(`/api/entries/${id}`)).json();
+        },
+        async replay(id) {
+          this.replaying = true; this.replayError = "";
+          const res = await fetch(`/api/entries/${id}/replay`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-atto-confirm": "replay" },
+            body: JSON.stringify({ confirm: true }),
+          });
+          const body = await res.json();
+          this.replaying = false;
+          if (!res.ok) { this.replayError = body.error; return; }
+          await this.refresh();
+          await this.openEntry(body.entry.id);
+        },
+        async decide(id, decision) {
+          await fetch(`/api/approvals/${id}`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-atto-confirm": "decide" },
+            body: JSON.stringify({ decision }),
+          });
+          await this.refresh();
+        },
+        badge(s) {
+          if (s === "ok") return "<ins>ok</ins>";
+          if (s === "error") return "<del>error</del>";
+          return `<mark>${s}</mark>`;
+        },
+        pretty(v) { return JSON.stringify(v, null, 2); },
+        fmt(ts) { return ts ? new Date(ts).toLocaleString() : ""; },
+      };
+    }
+  </script>
+</body>
+</html>
