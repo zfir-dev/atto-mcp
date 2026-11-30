@@ -1,0 +1,17 @@
+{
+  "db": "~/.atto/atto.db",
+  "rules": [{ "match": "*drop*", "action": "deny" }],
+  "upstreams": {
+    "orbit-files": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@example/orbit-files-mcp", "/tmp/orbit"],
+      "env": { "ORBIT_TOKEN": "${ORBIT_TOKEN}" }
+    },
+    "pinecrest-api": {
+      "type": "http",
+      "url": "https://mcp.pinecrest.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${PINECREST_TOKEN}" }
+    }
+  }
+}

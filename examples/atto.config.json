@@ -1,0 +1,25 @@
+{
+  "db": "./atto-demo.db",
+  "toolPrefix": "auto",
+  "redact": {
+    "keys": ["token", "password", "secret", "apiKey", "authorization", "cookie", "privateKey"],
+    "patterns": true
+  },
+  "rules": [
+    { "match": "*delete*", "action": "deny", "reason": "deleting is off-limits for agents" },
+    { "match": "share_*", "action": "require-approval" }
+  ],
+  "approvalTimeoutMs": 120000,
+  "upstreams": {
+    "acme-notes": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["../dist/demo/notes-server.js", "--kind", "notes"]
+    },
+    "weather-demo": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["../dist/demo/notes-server.js", "--kind", "weather"]
+    }
+  }
+}
