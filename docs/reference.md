@@ -152,12 +152,31 @@ Undo is always an explicit human action: `atto undo <id>` shows the plan, `--yes
 | Field | Meaning |
 | --- | --- |
 | `name` | Label in the delivery log and for `atto alert test <name>` (default `<format>-<n>`). |
-| `url` | Webhook URL. `${VAR}` is read from the environment, so keep the secret URL out of the file. |
-| `format` | `slack` (Block Kit message with URL buttons), `discord` (message with links, mentions disabled), `ntfy` (plain text with `Title`, `Priority`, `Tags` and `Actions` view buttons), `json` (`{event, title, lines, links, data}`). |
+| `url` | Webhook URL (not used for email). `${VAR}` is read from the environment, so keep the secret URL out of the file. |
+| `from`, `to`, `smtpUrlEnv` | Email only: sender, recipient(s), and the environment variable with the SMTP URL. |
+| `format` | `email` (see below), `slack` (Block Kit message with URL buttons), `discord` (message with links, mentions disabled), `ntfy` (plain text with `Title`, `Priority`, `Tags` and `Actions` view buttons), `json` (`{event, title, lines, links, data}`). |
 | `events` | Any of `blocked`, `approval_pending`, `approval_resolved` (approved, rejected, or timed out, with who decided: `dashboard`, `link`, `timeout`), `undo` (ok or failed), `risky`. |
 | `risky` | Tool-name globs for the `risky` event (default `*delete*`, `*drop*`, `*remove*`, `*destroy*`, `*truncate*`). A blocked call sends `blocked`, not `risky`. |
 | `server` | Optional glob on the upstream name. |
 | `headers` | Extra request headers; values may use `${VAR}`. |
+
+### Email alerts (your own SMTP)
+
+```json
+{
+  "name": "ops-email",
+  "format": "email",
+  "from": "Atto <atto@example.com>",
+  "to": ["ravi@example.com", "maya@example.com"],
+  "smtpUrlEnv": "ATTO_SMTP_URL",
+  "events": ["approval_pending", "approval_resolved", "blocked", "undo", "risky"]
+}
+```
+
+- The SMTP server comes from the environment variable named by `smtpUrlEnv` (default `ATTO_SMTP_URL`), never from the config file: `smtps://user:password@host:465` for TLS from the start, or `smtp://user:password@host:587` for STARTTLS. URL-encode special characters in the user or password (`@` → `%40`).
+- Gmail: `smtps://you%40gmail.com:<app password>@smtp.gmail.com:465` with an app password (needs 2-step verification). Other providers work the same way with their SMTP host and an app password or SMTP key.
+- `from` and `to` are required (`to` may be a list). Messages have a plain-text part and a simple HTML part; approval emails carry the same signed Approve/Reject links as webhooks.
+- Sent with nodemailer: 10 s connect timeout, plus the usual 5 s alert timeout, retries and backoff (the timeout stops Atto waiting; it can't cancel a message the server already accepted). The SMTP URL and its password are scrubbed out of delivery errors and never logged.
 
 **When alerts fire.** Alerts are sent by whichever Atto process sees the event: the proxy (blocked, risky, approval requested, approval timed out), the dashboard (decisions made there or through links, undo from the dashboard) and the CLI (`atto undo`). Give each process the same config and environment.
 

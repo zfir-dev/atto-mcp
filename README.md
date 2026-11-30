@@ -134,6 +134,24 @@ atto alert test                                     # sends a test message to ea
 
 The buttons open `publicUrl`. On your own computer the default (`http://127.0.0.1:4545`) is fine; to tap them on your phone, put the dashboard behind a tunnel (for example Cloudflare Tunnel) and set `publicUrl` to that address. Set `ATTO_ALERT_SECRET` for both `atto proxy` and `atto ui`.
 
+### Or by email, through your own mail account
+
+Atto can send the same alerts as email through any SMTP server you already have. For Gmail, turn on 2-step verification, create an **app password** (Google Account → Security → App passwords), and use it instead of your normal password:
+
+```bash
+export ATTO_SMTP_URL="smtps://you%40example.com:abcd-efgh-ijkl-mnop@smtp.gmail.com:465"
+```
+
+(`%40` is how you write the `@` of your address inside the URL.)
+
+```json
+"alerts": [
+  { "format": "email", "from": "Atto <you@example.com>", "to": "you@example.com", "events": ["approval_pending", "blocked", "undo"] }
+]
+```
+
+Run `atto alert test` to check it arrives. Approval emails have the same Approve and Reject buttons.
+
 Alerts never slow down or break the agent: they're sent in the background, retried a few times, and given up on if the service is down. `atto alert log` shows what was delivered.
 
 ## Checking the log
