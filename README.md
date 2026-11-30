@@ -1,5 +1,7 @@
 # Atto
 
+`atto-mcp` on npm · [github.com/zfir-dev/atto-mcp](https://github.com/zfir-dev/atto-mcp)
+
 **Atto is like a security camera with a rewind button for your AI agent.**
 
 AI agents get work done by using tools: create a note, write a file, delete a row. Atto sits in the middle, between your agent and its tools. It:
@@ -26,9 +28,11 @@ Agents are useful because they can change real things. That's also what makes th
 You need Node.js 22.13 or newer.
 
 ```bash
+git clone https://github.com/zfir-dev/atto-mcp.git
+cd atto-mcp
 npm install
 npm run build
-npm link        # optional: lets you type `atto` instead of `node dist/cli.js`
+npm link        # optional: lets you type `atto-mcp` instead of `node dist/cli.js`
 
 # try it with the made-up demo tools
 node dist/cli.js -c examples/atto.config.json seed-demo   # records some sample agent actions
@@ -40,13 +44,15 @@ To use it with your own agent, point the agent at Atto instead of at its tools. 
 ```json
 {
   "mcpServers": {
-    "atto": {
-      "command": "node",
-      "args": ["/path/to/atto/dist/cli.js", "proxy", "--config", "/path/to/atto.config.json"]
+    "atto-mcp": {
+      "command": "npx",
+      "args": ["-y", "atto-mcp", "proxy", "--config", "/path/to/atto.config.json"]
     }
   }
 }
 ```
+
+`atto-mcp` isn't on npm yet. Until it is, run it from your clone instead: `"command": "node"`, `"args": ["/path/to/atto-mcp/dist/cli.js", "proxy", "--config", "/path/to/atto.config.json"]`.
 
 The agent still sees the same tools. It just goes through Atto now.
 
@@ -88,8 +94,8 @@ The agent still sees the same tools. It just goes through Atto now.
 ## Undo
 
 ```bash
-atto undo <entry-id>          # shows what undo would do
-atto undo <entry-id> --yes    # does it
+atto-mcp undo <entry-id>          # shows what undo would do
+atto-mcp undo <entry-id> --yes    # does it
 ```
 
 Or click **Undo** on an action in the dashboard and confirm.
@@ -125,14 +131,14 @@ Pick where you want the messages and put its webhook address in an environment v
 
 ```bash
 export ATTO_ALERT_SECRET=$(openssl rand -hex 32)   # signs the Approve/Reject links
-atto alert test                                     # sends a test message to each alert
+atto-mcp alert test                                     # sends a test message to each alert
 ```
 
 - **Slack**: create an "Incoming Webhook" for a channel and use its URL.
 - **Discord**: Channel settings → Integrations → Webhooks → copy the URL.
 - **ntfy**: install the ntfy app, subscribe to a hard-to-guess topic name, and use `https://ntfy.sh/<topic>`.
 
-The buttons open `publicUrl`. On your own computer the default (`http://127.0.0.1:4545`) is fine; to tap them on your phone, put the dashboard behind a tunnel (for example Cloudflare Tunnel) and set `publicUrl` to that address. Set `ATTO_ALERT_SECRET` for both `atto proxy` and `atto ui`.
+The buttons open `publicUrl`. On your own computer the default (`http://127.0.0.1:4545`) is fine; to tap them on your phone, put the dashboard behind a tunnel (for example Cloudflare Tunnel) and set `publicUrl` to that address. Set `ATTO_ALERT_SECRET` for both `atto-mcp proxy` and `atto-mcp ui`.
 
 ### Or by email, through your own mail account
 
@@ -150,19 +156,19 @@ export ATTO_SMTP_URL="smtps://you%40example.com:abcd-efgh-ijkl-mnop@smtp.gmail.c
 ]
 ```
 
-Run `atto alert test` to check it arrives. Approval emails have the same Approve and Reject buttons.
+Run `atto-mcp alert test` to check it arrives. Approval emails have the same Approve and Reject buttons.
 
-Alerts never slow down or break the agent: they're sent in the background, retried a few times, and given up on if the service is down. `atto alert log` shows what was delivered.
+Alerts never slow down or break the agent: they're sent in the background, retried a few times, and given up on if the service is down. `atto-mcp alert log` shows what was delivered.
 
 ## Checking the log
 
 ```bash
-atto log -f      # watch actions as they happen
-atto verify      # check nothing in the log was edited or deleted
-atto ui          # browse everything in the dashboard
+atto-mcp log -f      # watch actions as they happen
+atto-mcp verify      # check nothing in the log was edited or deleted
+atto-mcp ui          # browse everything in the dashboard
 ```
 
-Every entry is linked to the one before it with a fingerprint (a hash), so changing or removing an entry breaks the chain and `atto verify` points at it. Atto also keeps a copy of the latest fingerprint outside the log, so deleting the newest entries is caught too.
+Every entry is linked to the one before it with a fingerprint (a hash), so changing or removing an entry breaks the chain and `atto-mcp verify` points at it. Atto also keeps a copy of the latest fingerprint outside the log, so deleting the newest entries is caught too.
 
 ## More
 
