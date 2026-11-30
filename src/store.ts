@@ -5,7 +5,12 @@ import { createHash, randomUUID } from "node:crypto";
 
 export type EntryStatus = "ok" | "error" | "blocked" | "rejected" | "timeout";
 
+/** What was called: a tool, a resource (list/read) or a prompt (list/get). */
+export type EntryKind = "tool" | "resource" | "prompt";
+
 export interface NewEntry {
+  /** Defaults to "tool". */
+  kind?: EntryKind;
   sessionId: string;
   agent?: string | null;
   server: string;
@@ -24,9 +29,11 @@ export interface Entry {
   seq: number;
   id: string;
   ts: string;
+  kind: EntryKind;
   sessionId: string;
   agent: string | null;
   server: string;
+  /** Tool name, resource URI (or "resources/list"), or prompt name (or "prompts/list"). */
   tool: string;
   args: unknown;
   result: unknown;
@@ -39,6 +46,7 @@ export interface Entry {
 }
 
 export interface EntryFilter {
+  kind?: string;
   tool?: string;
   server?: string;
   status?: string;
@@ -103,7 +111,11 @@ function sortKeys(value: unknown): unknown {
 type HashedContent = Omit<Entry, "seq" | "prevHash" | "hash">;
 
 export function hashEntry(prevHash: string, content: HashedContent): string {
+  // Optional fields are only hashed when set, so entries written before they existed still verify.
+  const optional: Record<string, unknown> = {};
+  if (content.kind && content.kind !== "tool") optional.kind = content.kind;
   const body = canonicalJson({
+    ...optional,
     id: content.id,
     ts: content.ts,
     sessionId: content.sessionId,
@@ -124,6 +136,7 @@ interface EntryRow {
   seq: number;
   id: string;
   ts: string;
+  kind: EntryKind | null;
   session_id: string;
   agent: string | null;
   server: string;
@@ -145,6 +158,7 @@ function rowToEntry(r: EntryRow): Entry {
     seq: r.seq,
     id: r.id,
     ts: r.ts,
+    kind: r.kind ?? "tool",
     sessionId: r.session_id,
     agent: r.agent,
     server: r.server,
@@ -196,6 +210,10 @@ export class AttoStore {
         hash TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS entries_session ON entries(session_id);
+    `);
+    const columns = (this.db.prepare("PRAGMA table_info(entries)").all() as Array<{ name: string }>).map((c) => c.name);
+    if (!columns.includes("kind")) this.db.exec("ALTER TABLE entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'tool'");
+    this.db.exec(`
       CREATE INDEX IF NOT EXISTS entries_tool ON entries(tool);
       CREATE INDEX IF NOT EXISTS entries_server ON entries(server);
       CREATE TABLE IF NOT EXISTS approvals (
@@ -239,6 +257,7 @@ export class AttoStore {
     const content: HashedContent = {
       id: randomUUID(),
       ts: input.ts ?? new Date().toISOString(),
+      kind: input.kind ?? "tool",
       sessionId: input.sessionId,
       agent: input.agent ?? null,
       server: input.server,
@@ -263,12 +282,13 @@ export class AttoStore {
       const hash = hashEntry(prevHash, content);
       const info = this.db
         .prepare(
-          `INSERT INTO entries (id, ts, session_id, agent, server, tool, args, result, error, status, duration_ms, replay_of, prev_hash, hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO entries (id, ts, kind, session_id, agent, server, tool, args, result, error, status, duration_ms, replay_of, prev_hash, hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           content.id,
           content.ts,
+          content.kind,
           content.sessionId,
           content.agent,
           content.server,
@@ -306,6 +326,7 @@ export class AttoStore {
   list(filter: EntryFilter = {}): Entry[] {
     const where: string[] = [];
     const params: (string | number)[] = [];
+    if (filter.kind) (where.push("kind = ?"), params.push(filter.kind));
     if (filter.tool) (where.push("tool = ?"), params.push(filter.tool));
     if (filter.server) (where.push("server = ?"), params.push(filter.server));
     if (filter.status) (where.push("status = ?"), params.push(filter.status));
@@ -358,10 +379,10 @@ export class AttoStore {
     }));
   }
 
-  facets(): { tools: string[]; servers: string[] } {
-    const col = (c: "tool" | "server") =>
+  facets(): { tools: string[]; servers: string[]; kinds: string[] } {
+    const col = (c: "tool" | "server" | "kind") =>
       (this.db.prepare(`SELECT DISTINCT ${c} AS v FROM entries ORDER BY v`).all() as Array<{ v: string }>).map((r) => r.v);
-    return { tools: col("tool"), servers: col("server") };
+    return { tools: col("tool"), servers: col("server"), kinds: col("kind") };
   }
 
   /** Walks the whole chain from the genesis hash and reports the first broken link. */

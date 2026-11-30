@@ -27,6 +27,7 @@ const RuleSchema = z.object({
   match: z.string().min(1),
   action: z.enum(["deny", "require-approval"]),
   server: z.string().optional(),
+  kind: z.enum(["tool", "resource", "prompt", "any"]).optional(),
   reason: z.string().optional(),
 });
 
@@ -62,6 +63,10 @@ export const ConfigSchema = z.object({
   /** How long a require-approval call waits for a decision in the dashboard. */
   approvalTimeoutMs: z.number().int().positive().default(120_000),
   anchor: AnchorSchema,
+  /** Also record resources/list, resources/templates/list and prompts/list calls. */
+  logLists: z.boolean().default(true),
+  /** Results bigger than this (as JSON) are stored truncated, with their size. */
+  maxStoredResultBytes: z.number().int().positive().default(64 * 1024),
   upstreams: z.record(z.string().regex(/^[A-Za-z0-9_-]+$/, "upstream names may only use letters, digits, - and _"), UpstreamSchema),
 });
 

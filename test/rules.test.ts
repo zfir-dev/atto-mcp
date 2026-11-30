@@ -31,3 +31,12 @@ describe("rules", () => {
     expect(d).toMatchObject({ action: "deny", rule: { match: "drop_table" } });
   });
 });
+
+describe("rule kinds", () => {
+  it("applies rules to tools by default and to other kinds only when asked", () => {
+    const r: Rule[] = [{ match: "*secret*", action: "deny" }, { match: "docs://private/*", action: "deny", kind: "resource" }, { match: "*", action: "require-approval", kind: "any", server: "prod" }];
+    expect(evaluateRules(r, "docs", "docs://secret", "resource").action).toBe("allow");
+    expect(evaluateRules(r, "docs", "docs://private/x", "resource").action).toBe("deny");
+    expect(evaluateRules(r, "prod", "onboard", "prompt").action).toBe("require-approval");
+  });
+});
