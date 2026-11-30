@@ -1,0 +1,422 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+
+export type EntryStatus = "ok" | "error" | "blocked" | "rejected" | "timeout";
+
+export interface NewEntry {
+  sessionId: string;
+  agent?: string | null;
+  server: string;
+  tool: string;
+  args: unknown;
+  result?: unknown;
+  error?: string | null;
+  status: EntryStatus;
+  durationMs: number;
+  replayOf?: string | null;
+  /** Optional override, mostly for tests and seeding. */
+  ts?: string;
+}
+
+export interface Entry {
+  seq: number;
+  id: string;
+  ts: string;
+  sessionId: string;
+  agent: string | null;
+  server: string;
+  tool: string;
+  args: unknown;
+  result: unknown;
+  error: string | null;
+  status: EntryStatus;
+  durationMs: number;
+  replayOf: string | null;
+  prevHash: string;
+  hash: string;
+}
+
+export interface EntryFilter {
+  tool?: string;
+  server?: string;
+  status?: string;
+  sessionId?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface SessionSummary {
+  sessionId: string;
+  agent: string | null;
+  firstTs: string;
+  lastTs: string;
+  count: number;
+  errors: number;
+  blocked: number;
+}
+
+export interface VerifyResult {
+  ok: boolean;
+  count: number;
+  headHash: string;
+  /** First entry where the chain breaks, if any. */
+  brokenAt?: { seq: number; id: string; reason: string };
+}
+
+export type ApprovalDecision = "approved" | "rejected";
+
+export interface Approval {
+  id: string;
+  createdAt: string;
+  sessionId: string;
+  agent: string | null;
+  server: string;
+  tool: string;
+  args: unknown;
+  decision: ApprovalDecision | null;
+  decidedAt: string | null;
+}
+
+export const GENESIS_HASH = "0".repeat(64);
+
+/** JSON with object keys sorted recursively, so hashing does not depend on key order. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const v = (value as Record<string, unknown>)[key];
+      if (v !== undefined) out[key] = sortKeys(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+type HashedContent = Omit<Entry, "seq" | "prevHash" | "hash">;
+
+export function hashEntry(prevHash: string, content: HashedContent): string {
+  const body = canonicalJson({
+    id: content.id,
+    ts: content.ts,
+    sessionId: content.sessionId,
+    agent: content.agent ?? null,
+    server: content.server,
+    tool: content.tool,
+    args: content.args ?? null,
+    result: content.result ?? null,
+    error: content.error ?? null,
+    status: content.status,
+    durationMs: content.durationMs,
+    replayOf: content.replayOf ?? null,
+  });
+  return createHash("sha256").update(prevHash).update("\n").update(body).digest("hex");
+}
+
+interface EntryRow {
+  seq: number;
+  id: string;
+  ts: string;
+  session_id: string;
+  agent: string | null;
+  server: string;
+  tool: string;
+  args: string | null;
+  result: string | null;
+  error: string | null;
+  status: EntryStatus;
+  duration_ms: number;
+  replay_of: string | null;
+  prev_hash: string;
+  hash: string;
+}
+
+const parse = (s: string | null): unknown => (s == null ? null : JSON.parse(s));
+
+function rowToEntry(r: EntryRow): Entry {
+  return {
+    seq: r.seq,
+    id: r.id,
+    ts: r.ts,
+    sessionId: r.session_id,
+    agent: r.agent,
+    server: r.server,
+    tool: r.tool,
+    args: parse(r.args),
+    result: parse(r.result),
+    error: r.error,
+    status: r.status,
+    durationMs: r.duration_ms,
+    replayOf: r.replay_of,
+    prevHash: r.prev_hash,
+    hash: r.hash,
+  };
+}
+
+/**
+ * SQLite-backed, append-only, hash-chained log of tool calls.
+ * Several proxy processes can share one database file (WAL + BEGIN IMMEDIATE).
+ */
+export class AttoStore {
+  readonly db: DatabaseSync;
+
+  constructor(path: string) {
+    if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+    this.db = new DatabaseSync(path);
+    this.db.exec("PRAGMA busy_timeout = 5000");
+    if (path !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL");
+    this.migrate();
+  }
+
+  private migrate(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS entries (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        ts TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        agent TEXT,
+        server TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        args TEXT,
+        result TEXT,
+        error TEXT,
+        status TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        replay_of TEXT,
+        prev_hash TEXT NOT NULL,
+        hash TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS entries_session ON entries(session_id);
+      CREATE INDEX IF NOT EXISTS entries_tool ON entries(tool);
+      CREATE INDEX IF NOT EXISTS entries_server ON entries(server);
+      CREATE TABLE IF NOT EXISTS approvals (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        agent TEXT,
+        server TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        args TEXT,
+        decision TEXT,
+        decided_at TEXT
+      );
+    `);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  append(input: NewEntry): Entry {
+    const content: HashedContent = {
+      id: randomUUID(),
+      ts: input.ts ?? new Date().toISOString(),
+      sessionId: input.sessionId,
+      agent: input.agent ?? null,
+      server: input.server,
+      tool: input.tool,
+      args: input.args ?? null,
+      result: input.result ?? null,
+      error: input.error ?? null,
+      status: input.status,
+      durationMs: Math.max(0, Math.round(input.durationMs)),
+      replayOf: input.replayOf ?? null,
+    };
+    // Round-trip through JSON so the hash matches what we read back later.
+    content.args = JSON.parse(JSON.stringify(content.args ?? null));
+    content.result = JSON.parse(JSON.stringify(content.result ?? null));
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const last = this.db
+        .prepare("SELECT hash FROM entries ORDER BY seq DESC LIMIT 1")
+        .get() as { hash: string } | undefined;
+      const prevHash = last?.hash ?? GENESIS_HASH;
+      const hash = hashEntry(prevHash, content);
+      const info = this.db
+        .prepare(
+          `INSERT INTO entries (id, ts, session_id, agent, server, tool, args, result, error, status, duration_ms, replay_of, prev_hash, hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          content.id,
+          content.ts,
+          content.sessionId,
+          content.agent,
+          content.server,
+          content.tool,
+          JSON.stringify(content.args),
+          JSON.stringify(content.result),
+          content.error,
+          content.status,
+          content.durationMs,
+          content.replayOf,
+          prevHash,
+          hash,
+        );
+      this.db.exec("COMMIT");
+      return { ...content, seq: Number(info.lastInsertRowid), prevHash, hash };
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  get(id: string): Entry | undefined {
+    const row = this.db.prepare("SELECT * FROM entries WHERE id = ?").get(id) as EntryRow | undefined;
+    return row ? rowToEntry(row) : undefined;
+  }
+
+  list(filter: EntryFilter = {}): Entry[] {
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    if (filter.tool) (where.push("tool = ?"), params.push(filter.tool));
+    if (filter.server) (where.push("server = ?"), params.push(filter.server));
+    if (filter.status) (where.push("status = ?"), params.push(filter.status));
+    if (filter.sessionId) (where.push("session_id = ?"), params.push(filter.sessionId));
+    if (filter.q) {
+      const like = `%${filter.q}%`;
+      where.push("(tool LIKE ? OR server LIKE ? OR args LIKE ? OR result LIKE ? OR error LIKE ? OR id LIKE ?)");
+      params.push(like, like, like, like, like, like);
+    }
+    const limit = Math.min(Math.max(filter.limit ?? 100, 1), 1000);
+    const offset = Math.max(filter.offset ?? 0, 0);
+    const sql = `SELECT * FROM entries ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY seq DESC LIMIT ? OFFSET ?`;
+    const rows = this.db.prepare(sql).all(...params, limit, offset) as unknown as EntryRow[];
+    return rows.map(rowToEntry);
+  }
+
+  /** Entries with seq greater than `afterSeq`, oldest first (for `atto log -f`). */
+  since(afterSeq: number, limit = 500): Entry[] {
+    const rows = this.db
+      .prepare("SELECT * FROM entries WHERE seq > ? ORDER BY seq ASC LIMIT ?")
+      .all(afterSeq, limit) as unknown as EntryRow[];
+    return rows.map(rowToEntry);
+  }
+
+  replaysOf(id: string): Entry[] {
+    const rows = this.db.prepare("SELECT * FROM entries WHERE replay_of = ? ORDER BY seq DESC").all(id) as unknown as EntryRow[];
+    return rows.map(rowToEntry);
+  }
+
+  latest(n: number): Entry[] {
+    return this.list({ limit: n }).reverse();
+  }
+
+  sessions(): SessionSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT session_id, MAX(agent) AS agent, MIN(ts) AS first_ts, MAX(ts) AS last_ts, COUNT(*) AS count,
+                SUM(status = 'error') AS errors, SUM(status IN ('blocked','rejected','timeout')) AS blocked
+         FROM entries GROUP BY session_id ORDER BY last_ts DESC`,
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      sessionId: String(r.session_id),
+      agent: (r.agent as string | null) ?? null,
+      firstTs: String(r.first_ts),
+      lastTs: String(r.last_ts),
+      count: Number(r.count),
+      errors: Number(r.errors ?? 0),
+      blocked: Number(r.blocked ?? 0),
+    }));
+  }
+
+  facets(): { tools: string[]; servers: string[] } {
+    const col = (c: "tool" | "server") =>
+      (this.db.prepare(`SELECT DISTINCT ${c} AS v FROM entries ORDER BY v`).all() as Array<{ v: string }>).map((r) => r.v);
+    return { tools: col("tool"), servers: col("server") };
+  }
+
+  /** Walks the whole chain from the genesis hash and reports the first broken link. */
+  verify(): VerifyResult {
+    let prev = GENESIS_HASH;
+    let count = 0;
+    let lastSeq = 0;
+    for (const raw of this.db.prepare("SELECT * FROM entries ORDER BY seq ASC").iterate()) {
+      const row = raw as unknown as EntryRow;
+      count++;
+      let reason: string | undefined;
+      let entry: Entry | undefined;
+      try {
+        entry = rowToEntry(row);
+      } catch {
+        reason = "stored JSON is unreadable";
+      }
+      if (!reason && row.seq !== lastSeq + 1) reason = `missing entries before seq ${row.seq}`;
+      if (!reason && row.prev_hash !== prev) reason = "prev_hash does not match the previous entry";
+      if (!reason && entry && hashEntry(prev, entry) !== row.hash) reason = "content does not match its hash";
+      if (reason) return { ok: false, count, headHash: prev, brokenAt: { seq: row.seq, id: row.id, reason } };
+      prev = row.hash;
+      lastSeq = row.seq;
+    }
+    return { ok: true, count, headHash: prev };
+  }
+
+  /** Chain status of one entry: valid, the broken link itself, or after a break. */
+  chainStatus(entry: Entry, result: VerifyResult = this.verify()): "valid" | "tampered" | "after-break" {
+    if (result.ok || !result.brokenAt || entry.seq < result.brokenAt.seq) return "valid";
+    return entry.seq === result.brokenAt.seq ? "tampered" : "after-break";
+  }
+
+  // ---- approvals (mutable, not part of the chain; the outcome is logged as an entry) ----
+
+  createApproval(a: { sessionId: string; agent?: string | null; server: string; tool: string; args: unknown }): Approval {
+    const approval: Approval = {
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      sessionId: a.sessionId,
+      agent: a.agent ?? null,
+      server: a.server,
+      tool: a.tool,
+      args: a.args ?? null,
+      decision: null,
+      decidedAt: null,
+    };
+    this.db
+      .prepare("INSERT INTO approvals (id, created_at, session_id, agent, server, tool, args) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(approval.id, approval.createdAt, approval.sessionId, approval.agent, approval.server, approval.tool, JSON.stringify(approval.args));
+    return approval;
+  }
+
+  getApproval(id: string): Approval | undefined {
+    const r = this.db.prepare("SELECT * FROM approvals WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+    return r ? rowToApproval(r) : undefined;
+  }
+
+  pendingApprovals(): Approval[] {
+    return (this.db.prepare("SELECT * FROM approvals WHERE decision IS NULL ORDER BY created_at ASC").all() as Array<Record<string, unknown>>).map(
+      rowToApproval,
+    );
+  }
+
+  /** Returns false if the approval does not exist or was already decided. */
+  decideApproval(id: string, decision: ApprovalDecision): boolean {
+    const info = this.db
+      .prepare("UPDATE approvals SET decision = ?, decided_at = ? WHERE id = ? AND decision IS NULL")
+      .run(decision, new Date().toISOString(), id);
+    return Number(info.changes) > 0;
+  }
+}
+
+function rowToApproval(r: Record<string, unknown>): Approval {
+  return {
+    id: String(r.id),
+    createdAt: String(r.created_at),
+    sessionId: String(r.session_id),
+    agent: (r.agent as string | null) ?? null,
+    server: String(r.server),
+    tool: String(r.tool),
+    args: parse(r.args as string | null),
+    decision: (r.decision as ApprovalDecision | null) ?? null,
+    decidedAt: (r.decided_at as string | null) ?? null,
+  };
+}
