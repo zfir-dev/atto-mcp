@@ -87,3 +87,21 @@ describe("undo with inverse tools", () => {
     expect(planUndo(store, config, original).ok).toBe(true);
   });
 });
+
+describe("undo and deny rules", () => {
+  it("still undoes when a deny rule matches the opposite tool (rules are for the agent, not for you)", async () => {
+    const { store, agent, up, connect } = await setup();
+    // the agent itself is not allowed to delete
+    const denied = await agent.callTool({ name: "delete_note", arguments: { id: "n1" } });
+    expect(denied.isError).toBe(true);
+    expect(store.list()[0].status).toBe("blocked");
+    // but a human undo of create_note runs delete_note anyway
+    await agent.callTool({ name: "create_note", arguments: { title: "Retro" } });
+    const created = store.list()[0];
+    const id = (created.result as { structuredContent: { id: string } }).structuredContent.id;
+    expect(up.notes.has(id)).toBe(true);
+    const undo = await undoEntry({ store, config, entryId: created.id, confirm: true, connect });
+    expect(undo).toMatchObject({ tool: "delete_note", status: "ok", undoOf: created.id });
+    expect(up.notes.has(id)).toBe(false);
+  });
+});
