@@ -46,6 +46,37 @@ const AnchorSchema = z
   })
   .prefault({});
 
+const InverseSchema = z.object({
+  /** Tool that reverses the call, on the same upstream unless `server` is set. */
+  tool: z.string().min(1),
+  server: z.string().optional(),
+  /** Arguments; strings may use {{args.x}} / {{result.y}} templates (see src/template.ts). */
+  args: z.record(z.string(), z.unknown()).default({}),
+});
+
+const FileGuardSchema = z.object({
+  /** Only files inside these directories are snapshotted or restored (relative to the config file). */
+  roots: z.array(z.string()).min(1),
+  /** Tool-name globs that write files. */
+  tools: z.array(z.string()).default(["write_file", "edit_file", "create_file"]),
+  /** Argument names that hold the file path (first match wins). */
+  pathArgs: z.array(z.string()).default(["path", "file_path", "filePath", "filename"]),
+  /** Optional glob on the upstream name. */
+  server: z.string().optional(),
+  /** Files bigger than this are not snapshotted (and so cannot be undone). */
+  maxBytes: z.number().int().positive().default(1024 * 1024),
+});
+
+const UndoSchema = z
+  .object({
+    /** Keyed by "tool" or "server:tool". */
+    inverses: z.record(z.string(), InverseSchema).default({}),
+    /** Accept undo hints that upstreams put in result._meta["atto/undo"] = { tool, arguments }. */
+    trustUpstreamHints: z.boolean().default(true),
+    fileGuard: FileGuardSchema.optional(),
+  })
+  .prefault({});
+
 export const ConfigSchema = z.object({
   /** SQLite file, relative to the config file. */
   db: z.string().default("./atto.db"),
@@ -65,6 +96,7 @@ export const ConfigSchema = z.object({
   anchor: AnchorSchema,
   /** Also record resources/list, resources/templates/list and prompts/list calls. */
   logLists: z.boolean().default(true),
+  undo: UndoSchema,
   /** Results bigger than this (as JSON) are stored truncated, with their size. */
   maxStoredResultBytes: z.number().int().positive().default(64 * 1024),
   upstreams: z.record(z.string().regex(/^[A-Za-z0-9_-]+$/, "upstream names may only use letters, digits, - and _"), UpstreamSchema),
@@ -72,6 +104,8 @@ export const ConfigSchema = z.object({
 
 export type AttoConfig = z.infer<typeof ConfigSchema>;
 export type UpstreamConfig = z.infer<typeof UpstreamSchema>;
+export type FileGuardConfig = z.infer<typeof FileGuardSchema>;
+export type InverseConfig = z.infer<typeof InverseSchema>;
 
 export interface LoadedConfig extends AttoConfig {
   /** Absolute path of the config file. */
