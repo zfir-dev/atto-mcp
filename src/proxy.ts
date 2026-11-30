@@ -205,7 +205,7 @@ export function createProxyServer(opts: ProxyOptions) {
         }
         if (!outcome) {
           // Close the request so a late click in the dashboard has no effect.
-          opts.store.decideApproval(approval.id, "rejected");
+          opts.store.decideApproval(approval.id, "rejected", "timeout");
           record("timeout", { error: `No approval within ${Math.round(approvalTimeoutMs / 1000)}s` });
           throw new Stopped(`Atto: ${p.target} needs approval and nobody approved it in time.`);
         }

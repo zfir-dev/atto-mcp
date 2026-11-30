@@ -102,6 +102,22 @@ export interface Approval {
   args: unknown;
   decision: ApprovalDecision | null;
   decidedAt: string | null;
+  /** Who decided: "dashboard", "link" (alert link), "timeout", "cli", ... */
+  decidedBy: string | null;
+}
+
+export type ApprovalEvent = { type: "created" | "decided"; approval: Approval };
+
+/** One attempt-series to deliver an alert. Operational data: mutable, not hash-chained. */
+export interface AlertDelivery {
+  id: number;
+  ts: string;
+  alert: string;
+  event: string;
+  ok: boolean;
+  attempts: number;
+  httpStatus: number | null;
+  error: string | null;
 }
 
 export const GENESIS_HASH = "0".repeat(64);
@@ -200,6 +216,7 @@ function rowToEntry(r: EntryRow): Entry {
 export class AttoStore {
   readonly db: DatabaseSync;
   private listeners: Array<(entry: Entry) => void> = [];
+  private approvalListeners: Array<(event: ApprovalEvent) => void> = [];
 
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -235,6 +252,16 @@ export class AttoStore {
     if (!columns.includes("undo_of")) this.db.exec("ALTER TABLE entries ADD COLUMN undo_of TEXT");
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS entries_undo_of ON entries(undo_of);
+      CREATE TABLE IF NOT EXISTS alert_deliveries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT NOT NULL,
+        alert TEXT NOT NULL,
+        event TEXT NOT NULL,
+        ok INTEGER NOT NULL,
+        attempts INTEGER NOT NULL,
+        http_status INTEGER,
+        error TEXT
+      );
       CREATE TABLE IF NOT EXISTS undo_claims (entry_id TEXT PRIMARY KEY, claimed_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS snapshots (
         entry_id TEXT PRIMARY KEY,
@@ -262,6 +289,8 @@ export class AttoStore {
         decided_at TEXT
       );
     `);
+    const approvalCols = (this.db.prepare("PRAGMA table_info(approvals)").all() as Array<{ name: string }>).map((c) => c.name);
+    if (!approvalCols.includes("decided_by")) this.db.exec("ALTER TABLE approvals ADD COLUMN decided_by TEXT");
   }
 
   close(): void {
@@ -274,6 +303,43 @@ export class AttoStore {
     return () => {
       this.listeners = this.listeners.filter((l) => l !== listener);
     };
+  }
+
+  /** Called when an approval is created or decided in this process. Returns an unsubscribe function. */
+  onApproval(listener: (event: ApprovalEvent) => void): () => void {
+    this.approvalListeners.push(listener);
+    return () => {
+      this.approvalListeners = this.approvalListeners.filter((l) => l !== listener);
+    };
+  }
+
+  private emitApproval(event: ApprovalEvent) {
+    for (const l of this.approvalListeners) {
+      try {
+        l(event);
+      } catch (err) {
+        process.stderr.write(`[atto] approval listener failed: ${(err as Error).message}\n`);
+      }
+    }
+  }
+
+  logDelivery(d: Omit<AlertDelivery, "id" | "ts">): void {
+    this.db
+      .prepare("INSERT INTO alert_deliveries (ts, alert, event, ok, attempts, http_status, error) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(new Date().toISOString(), d.alert, d.event, d.ok ? 1 : 0, d.attempts, d.httpStatus, d.error);
+  }
+
+  deliveries(limit = 50): AlertDelivery[] {
+    return (this.db.prepare("SELECT * FROM alert_deliveries ORDER BY id DESC LIMIT ?").all(limit) as Array<Record<string, unknown>>).map((r) => ({
+      id: Number(r.id),
+      ts: String(r.ts),
+      alert: String(r.alert),
+      event: String(r.event),
+      ok: Number(r.ok) === 1,
+      attempts: Number(r.attempts),
+      httpStatus: r.http_status == null ? null : Number(r.http_status),
+      error: (r.error as string | null) ?? null,
+    }));
   }
 
   getBySeq(seq: number): Entry | undefined {
@@ -508,10 +574,12 @@ export class AttoStore {
       args: a.args ?? null,
       decision: null,
       decidedAt: null,
+      decidedBy: null,
     };
     this.db
       .prepare("INSERT INTO approvals (id, created_at, session_id, agent, server, tool, args) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(approval.id, approval.createdAt, approval.sessionId, approval.agent, approval.server, approval.tool, JSON.stringify(approval.args));
+    this.emitApproval({ type: "created", approval });
     return approval;
   }
 
@@ -527,11 +595,13 @@ export class AttoStore {
   }
 
   /** Returns false if the approval does not exist or was already decided. */
-  decideApproval(id: string, decision: ApprovalDecision): boolean {
+  decideApproval(id: string, decision: ApprovalDecision, by = "dashboard"): boolean {
     const info = this.db
-      .prepare("UPDATE approvals SET decision = ?, decided_at = ? WHERE id = ? AND decision IS NULL")
-      .run(decision, new Date().toISOString(), id);
-    return Number(info.changes) > 0;
+      .prepare("UPDATE approvals SET decision = ?, decided_at = ?, decided_by = ? WHERE id = ? AND decision IS NULL")
+      .run(decision, new Date().toISOString(), by, id);
+    const ok = Number(info.changes) > 0;
+    if (ok) this.emitApproval({ type: "decided", approval: this.getApproval(id)! });
+    return ok;
   }
 }
 
@@ -546,5 +616,6 @@ function rowToApproval(r: Record<string, unknown>): Approval {
     args: parse(r.args as string | null),
     decision: (r.decision as ApprovalDecision | null) ?? null,
     decidedAt: (r.decided_at as string | null) ?? null,
+    decidedBy: (r.decided_by as string | null) ?? null,
   };
 }
