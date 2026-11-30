@@ -93,7 +93,7 @@
                 <td x-text="e.agent"></td>
                 <td><small x-text="e.kind"></small></td>
                 <td x-text="e.server"></td>
-                <td><code x-text="e.tool"></code> <small x-show="e.replayOf">↻ replay</small></td>
+                <td><code x-text="e.tool"></code> <small x-show="e.replayOf">↻ replay</small> <small x-show="e.undoOf">↶ undo</small></td>
                 <td><span x-html="badge(e.status)"></span></td>
                 <td x-text="`${e.durationMs} ms`"></td>
                 <td x-text="e.chain === 'valid' ? '✓' : '✗'"></td>
@@ -129,7 +129,7 @@
     <template x-if="detail">
       <article>
         <header>
-          <button aria-label="Close" rel="prev" @click="detail = null; confirmReplay = false"></button>
+          <button aria-label="Close" rel="prev" @click="detail = null; confirmReplay = false; confirmUndo = false"></button>
           <small x-text="detail.entry.kind"></small>
           <strong x-text="`${detail.entry.server}/${detail.entry.tool}`"></strong>
           <span x-html="badge(detail.entry.status)"></span>
@@ -143,6 +143,8 @@
           </small>
         </p>
         <p x-show="detail.entry.replayOf"><small>Replay of <a href="#" @click.prevent="openEntry(detail.entry.replayOf)" x-text="detail.entry.replayOf"></a></small></p>
+        <p x-show="detail.entry.undoOf"><small>Undo of <a href="#" @click.prevent="openEntry(detail.entry.undoOf)" x-text="detail.entry.undoOf"></a></small></p>
+        <p x-show="detail.undoneBy"><mark>Undone</mark> <small>by <a href="#" @click.prevent="openEntry(detail.undoneBy)" x-text="detail.undoneBy"></a></small></p>
         <h6>Arguments</h6>
         <pre><code x-text="pretty(detail.entry.args)"></code></pre>
         <h6 x-text="detail.entry.error ? 'Error' : 'Result'"></h6>
@@ -165,10 +167,34 @@
           </div>
         </template>
         <footer>
-          <template x-if="!confirmReplay">
-            <button class="secondary" @click="confirmReplay = true; replayError = ''">Replay this call…</button>
+          <template x-if="!confirmReplay && !confirmUndo">
+            <div role="group">
+              <button class="secondary" @click="confirmReplay = true; replayError = ''">Replay this call…</button>
+              <button class="contrast" :disabled="!detail.undo.ok" :data-tooltip="detail.undo.ok ? null : detail.undo.reason" @click="confirmUndo = true; undoError = ''">Undo…</button>
+            </div>
           </template>
-          <template x-if="confirmReplay">
+          <template x-if="confirmUndo">
+            <div>
+              <p><strong>Undo this action?</strong></p>
+              <template x-if="detail.undo.plan?.type === 'inverse'">
+                <div>
+                  <p>Atto will call <code x-text="`${detail.undo.plan.server}/${detail.undo.plan.tool}`"></code>
+                    <small x-text="detail.undo.plan.source === 'upstream-hint' ? '(suggested by the server)' : '(from your config)'"></small> with:</p>
+                  <pre><code x-text="pretty(detail.undo.plan.args)"></code></pre>
+                </div>
+              </template>
+              <template x-if="detail.undo.plan?.type === 'snapshot'">
+                <p x-text="detail.undo.plan.action === 'restore' ? `Atto will put back the previous content of ${detail.undo.plan.path}.` : `Atto will delete ${detail.undo.plan.path}, which this call created.`"></p>
+              </template>
+              <label><input type="checkbox" x-model="undoAck"> I understand, undo it</label>
+              <div role="group">
+                <button class="outline" @click="confirmUndo = false; undoAck = false">Cancel</button>
+                <button class="contrast" :disabled="!undoAck" :aria-busy="undoing" @click="undo(detail.entry.id)">Undo now</button>
+              </div>
+            </div>
+          </template>
+          <p x-show="undoError"><del x-text="undoError"></del></p>
+          <template x-if="confirmReplay && !confirmUndo">
             <div>
               <p><strong>Replay runs the real tool again</strong> with the same arguments, side effects included.</p>
               <label><input type="checkbox" x-model="replayAck"> I understand, run it again</label>
@@ -197,6 +223,10 @@
         replayAck: false,
         replaying: false,
         replayError: "",
+        confirmUndo: false,
+        undoAck: false,
+        undoing: false,
+        undoError: "",
         async init() {
           await this.refresh();
           setInterval(() => { if (this.live && !this.detail) this.refresh(); }, 3000);
@@ -212,6 +242,7 @@
         },
         async openEntry(id) {
           this.confirmReplay = false; this.replayAck = false; this.replayError = "";
+          this.confirmUndo = false; this.undoAck = false; this.undoError = "";
           this.detail = await (await fetch(`/api/entries/${id}`)).json();
         },
         async replay(id) {
@@ -226,6 +257,20 @@
           if (!res.ok) { this.replayError = body.error; return; }
           await this.refresh();
           await this.openEntry(body.entry.id);
+        },
+        async undo(id) {
+          this.undoing = true; this.undoError = "";
+          const res = await fetch(`/api/entries/${id}/undo`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-atto-confirm": "undo" },
+            body: JSON.stringify({ confirm: true }),
+          });
+          const body = await res.json();
+          this.undoing = false;
+          if (!res.ok && !body.entry) { this.undoError = body.error; return; }
+          await this.refresh();
+          await this.openEntry(body.entry.id);
+          if (!res.ok) this.undoError = body.error;
         },
         async decide(id, decision) {
           await fetch(`/api/approvals/${id}`, {
