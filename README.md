@@ -106,6 +106,36 @@ Some important details:
 - Atto refuses to undo when it can't do it properly: no opposite was set up, the details it needs were hidden in the log (like a password), the action was blocked or failed, or the file has changed again since. It tells you which.
 - Things outside Atto's reach (a sent email, a payment) can't be undone.
 
+## Get a ping on your phone
+
+Atto can message you when something happens: an action was blocked, an action needs your approval, someone pressed undo, or the agent used a risky tool (anything with "delete" or "drop" in its name, for example).
+
+Approval messages come with **Approve** and **Reject** buttons. Tapping one opens a small page that asks you to confirm, so nothing happens by accident. Each link works once and expires.
+
+Pick where you want the messages and put its webhook address in an environment variable (so the secret address isn't in your config file):
+
+```json
+"alerts": [
+  { "url": "${SLACK_WEBHOOK_URL}", "format": "slack", "events": ["blocked", "approval_pending"] },
+  { "url": "${DISCORD_WEBHOOK_URL}", "format": "discord", "events": ["undo", "risky"] },
+  { "url": "https://ntfy.sh/${NTFY_TOPIC}", "format": "ntfy", "events": ["approval_pending", "approval_resolved"] }
+],
+"publicUrl": "https://atto.example.com"
+```
+
+```bash
+export ATTO_ALERT_SECRET=$(openssl rand -hex 32)   # signs the Approve/Reject links
+atto alert test                                     # sends a test message to each alert
+```
+
+- **Slack**: create an "Incoming Webhook" for a channel and use its URL.
+- **Discord**: Channel settings → Integrations → Webhooks → copy the URL.
+- **ntfy**: install the ntfy app, subscribe to a hard-to-guess topic name, and use `https://ntfy.sh/<topic>`.
+
+The buttons open `publicUrl`. On your own computer the default (`http://127.0.0.1:4545`) is fine; to tap them on your phone, put the dashboard behind a tunnel (for example Cloudflare Tunnel) and set `publicUrl` to that address. Set `ATTO_ALERT_SECRET` for both `atto proxy` and `atto ui`.
+
+Alerts never slow down or break the agent: they're sent in the background, retried a few times, and given up on if the service is down. `atto alert log` shows what was delivered.
+
 ## Checking the log
 
 ```bash
@@ -118,5 +148,5 @@ Every entry is linked to the one before it with a fingerprint (a hash), so chang
 
 ## More
 
-- [docs/reference.md](docs/reference.md): every config option, the HTTP mode for remote agents, secret hiding, replay, the full CLI, and the limits.
+- [docs/reference.md](docs/reference.md): every config option, alerts in detail, the HTTP mode for remote agents, secret hiding, replay, the full CLI, and the limits.
 - `npm test` runs the test suite.
