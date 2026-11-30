@@ -11,6 +11,7 @@ import { connectUpstreams } from "./upstreams.js";
 import { startUi } from "./ui/server.js";
 import { startHttpProxy } from "./http.js";
 import { fileGuardHook } from "./guard.js";
+import { attachAlerts } from "./alerts.js";
 import { planUndo, undoEntry, UndoError } from "./undo.js";
 import { VERSION } from "./version.js";
 
@@ -33,8 +34,11 @@ const program = new Command()
 const open = () => {
   const config = loadConfig(program.opts().config);
   const store = new AttoStore(config.dbPath);
-  const anchor = attachAnchor(store, { filePath: config.anchorPath, webhook: config.anchor.webhook });
-  return { config, store, anchor };
+  const anchorer = attachAnchor(store, { filePath: config.anchorPath, webhook: config.anchor.webhook });
+  const alerts = attachAlerts(store, config);
+  // One flush for everything that delivers in the background.
+  const background = { flush: async () => void (await Promise.all([anchorer.flush(), alerts.flush()])) };
+  return { config, store, background, alerts };
 };
 
 program
@@ -47,7 +51,7 @@ program
   .option("--token-env <name>", "environment variable holding the bearer token agents must send", "ATTO_PROXY_TOKEN")
   .option("--allow-host <host...>", "extra Host header names to accept (e.g. a tunnel hostname)")
   .action(async (o: { session?: string; http?: boolean; port: string; host: string; tokenEnv: string; allowHost?: string[] }) => {
-    const { config, store, anchor } = open();
+    const { config, store, background } = open();
     let token: string | undefined;
     if (o.http) {
       token = process.env[o.tokenEnv];
@@ -84,7 +88,7 @@ program
     }
     const shutdown = async () => {
       await closeHttp?.();
-      await anchor.flush();
+      await background.flush();
       await Promise.all(upstreams.map((u) => u.close().catch(() => {})));
       store.close();
       process.exit(0);
@@ -98,9 +102,10 @@ program
   .description("serve the dashboard")
   .option("-p, --port <port>", "port", "4545")
   .option("--host <host>", "interface to bind (keep 127.0.0.1 unless you know why)", "127.0.0.1")
-  .action(async (o: { port: string; host: string }) => {
+  .option("--allow-host <host...>", "extra Host header names to accept (the publicUrl host is always accepted)")
+  .action(async (o: { port: string; host: string; allowHost?: string[] }) => {
     const { config, store } = open();
-    const ui = await startUi({ store, config, host: o.host, port: Number(o.port) });
+    const ui = await startUi({ store, config, host: o.host, port: Number(o.port), allowedHosts: o.allowHost });
     err(`[atto] dashboard on ${ui.url}  (log ${config.dbPath})`);
   });
 
@@ -128,13 +133,13 @@ program
   .command("anchor")
   .description("write the current head to the anchor file now (and print it, to keep a copy elsewhere)")
   .action(async () => {
-    const { store, config, anchor } = open();
+    const { store, config, background } = open();
     const head = store.head();
     if (!head) return console.log("Log is empty; nothing to anchor.");
     const a = anchorFromEntry(head);
     if (config.anchorPath) writeAnchor(config.anchorPath, a);
     console.log(JSON.stringify(a));
-    await anchor.flush();
+    await background.flush();
   });
 
 program
@@ -142,7 +147,7 @@ program
   .description("re-run a recorded tool call against its upstream (real side effects!)")
   .option("-y, --yes", "confirm that you want to re-run the call")
   .action(async (entryId: string, o: { yes?: boolean }) => {
-    const { config, store, anchor } = open();
+    const { config, store, background } = open();
     const original = store.get(entryId);
     if (original) err(`Replaying ${original.server}/${original.tool} ${JSON.stringify(original.args)}`);
     try {
@@ -156,7 +161,7 @@ program
         process.exitCode = 2;
       } else throw e;
     }
-    await anchor.flush();
+    await background.flush();
   });
 
 program
@@ -165,7 +170,7 @@ program
   .option("-y, --yes", "confirm that you want to run the undo")
   .option("--force", "file undo: overwrite even if the file changed after the call")
   .action(async (entryId: string, o: { yes?: boolean; force?: boolean }) => {
-    const { config, store, anchor } = open();
+    const { config, store, background } = open();
     const original = store.get(entryId);
     if (!original) {
       err(`No entry with id ${entryId}`);
@@ -198,7 +203,40 @@ program
         process.exitCode = 2;
       } else throw e;
     }
-    await anchor.flush();
+    await background.flush();
+  });
+
+const alertCmd = program.command("alert").description("webhook alerts");
+
+alertCmd
+  .command("test [name]")
+  .description("send a test message to every alert (or the named one)")
+  .action(async (name?: string) => {
+    const { alerts } = open();
+    if (!alerts.alerts.length) {
+      err('No alerts configured. Add an "alerts" list to the config.');
+      process.exitCode = 2;
+      return;
+    }
+    const results = await alerts.test(name);
+    if (!results.length) {
+      err(`No alert named "${name}". Configured: ${alerts.alerts.map((a) => a.name).join(", ")}`);
+      process.exitCode = 2;
+      return;
+    }
+    for (const r of results) console.log(`${r.ok ? "OK  " : "FAIL"} ${r.alert}  attempts=${r.attempts}${r.httpStatus ? ` http=${r.httpStatus}` : ""}${r.error ? `  ${r.error}` : ""}`);
+    if (results.some((r) => !r.ok)) process.exitCode = 1;
+  });
+
+alertCmd
+  .command("log")
+  .description("show recent alert deliveries")
+  .option("-n, --lines <n>", "how many", "20")
+  .action((o: { lines: string }) => {
+    const { store } = open();
+    for (const d of store.deliveries(Number(o.lines)).reverse()) {
+      console.log(`${d.ts}  ${d.ok ? "OK  " : "FAIL"} ${d.alert} ${d.event} attempts=${d.attempts}${d.httpStatus ? ` http=${d.httpStatus}` : ""}${d.error ? `  ${d.error}` : ""}`);
+    }
   });
 
 program
@@ -226,11 +264,11 @@ program
   .command("seed-demo")
   .description("record sample calls through the proxy using the demo upstreams (for trying the dashboard)")
   .action(async () => {
-    const { config, store, anchor } = open();
+    const { config, store, background } = open();
     const { seedDemo } = await import("./demo/seed.js");
     const n = await seedDemo(config, store);
     console.log(`Recorded ${n} demo entries in ${config.dbPath}`);
-    await anchor.flush();
+    await background.flush();
   });
 
 program.parseAsync().catch((e) => {
