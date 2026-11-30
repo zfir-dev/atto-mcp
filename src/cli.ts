@@ -9,6 +9,7 @@ import { AttoStore, type Entry } from "./store.js";
 import { attachAnchor, checkAnchor, readAnchor, anchorFromEntry, writeAnchor } from "./anchor.js";
 import { connectUpstreams } from "./upstreams.js";
 import { startUi } from "./ui/server.js";
+import { startHttpProxy } from "./http.js";
 import { VERSION } from "./version.js";
 
 const err = (msg: string) => process.stderr.write(msg + "\n");
@@ -36,13 +37,26 @@ const open = () => {
 
 program
   .command("proxy")
-  .description("run the MCP proxy on stdio (point your MCP client at this)")
-  .option("--session <id>", "session id to record (default: random per run)")
-  .action(async (o: { session?: string }) => {
+  .description("run the MCP proxy (stdio by default; --http for remote agents)")
+  .option("--session <id>", "session id to record in stdio mode (default: random per run)")
+  .option("--http", "serve streamable HTTP instead of stdio")
+  .option("-p, --port <port>", "HTTP port", "4546")
+  .option("--host <host>", "HTTP interface to bind", "127.0.0.1")
+  .option("--token-env <name>", "environment variable holding the bearer token agents must send", "ATTO_PROXY_TOKEN")
+  .option("--allow-host <host...>", "extra Host header names to accept (e.g. a tunnel hostname)")
+  .action(async (o: { session?: string; http?: boolean; port: string; host: string; tokenEnv: string; allowHost?: string[] }) => {
     const { config, store, anchor } = open();
+    let token: string | undefined;
+    if (o.http) {
+      token = process.env[o.tokenEnv];
+      if (!token || token.length < 16) {
+        err(`[atto] --http needs a bearer token of at least 16 characters in $${o.tokenEnv} (e.g. export ${o.tokenEnv}=$(openssl rand -hex 32)).`);
+        process.exit(1);
+      }
+    }
     const upstreams = await connectUpstreams(config);
     if (!upstreams.length) err("[atto] warning: no upstreams connected; the agent will see no tools");
-    const { server, sessionId } = createProxyServer({
+    const common = {
       upstreams,
       store,
       redact: makeRedactor(config.redact),
@@ -51,12 +65,22 @@ program
       logLists: config.logLists,
       maxStoredResultBytes: config.maxStoredResultBytes,
       agent: config.agent,
-      sessionId: o.session,
       approvalTimeoutMs: config.approvalTimeoutMs,
-    });
-    await server.connect(new StdioServerTransport());
-    err(`[atto] proxy ready: ${upstreams.map((u) => u.name).join(", ") || "no upstreams"}; session ${sessionId}; log ${config.dbPath}`);
+    };
+    let closeHttp: (() => Promise<void>) | undefined;
+    if (o.http) {
+      const http = await startHttpProxy({ ...common, token: token!, host: o.host, port: Number(o.port), allowedHosts: o.allowHost });
+      closeHttp = http.close;
+      if (o.host === "0.0.0.0") err("[atto] warning: listening on all interfaces; prefer 127.0.0.1 behind a tunnel");
+      err(`[atto] HTTP proxy on ${http.url} (bearer token from $${o.tokenEnv}); upstreams: ${upstreams.map((u) => u.name).join(", ") || "none"}; log ${config.dbPath}`);
+    } else {
+      const { server, sessionId } = createProxyServer({ ...common, sessionId: o.session });
+      await server.connect(new StdioServerTransport());
+      err(`[atto] proxy ready: ${upstreams.map((u) => u.name).join(", ") || "no upstreams"}; session ${sessionId}; log ${config.dbPath}`);
+      process.stdin.on("close", () => void shutdown());
+    }
     const shutdown = async () => {
+      await closeHttp?.();
       await anchor.flush();
       await Promise.all(upstreams.map((u) => u.close().catch(() => {})));
       store.close();
@@ -64,7 +88,6 @@ program
     };
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);
-    process.stdin.on("close", shutdown);
   });
 
 program
