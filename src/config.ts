@@ -79,20 +79,35 @@ const UndoSchema = z
 
 export const ALERT_EVENTS = ["blocked", "approval_pending", "approval_resolved", "undo", "risky"] as const;
 
-const AlertSchema = z.object({
-  /** Label used in the delivery log (default "<format>-<n>"). */
-  name: z.string().optional(),
-  /** Webhook URL. Use ${VAR} so the secret URL stays out of the file. */
-  url: z.string().min(1),
-  format: z.enum(["slack", "discord", "ntfy", "json"]),
-  events: z.array(z.enum(ALERT_EVENTS)).min(1),
-  /** Tool-name globs that count as "risky" (default: *delete*, *drop*, *remove*, *destroy*, *truncate*). */
-  risky: z.array(z.string()).optional(),
-  /** Optional glob on the upstream name. */
-  server: z.string().optional(),
-  /** Extra request headers; values may use ${VAR}. */
-  headers: z.record(z.string(), z.string()).optional(),
-});
+const AlertSchema = z
+  .object({
+    /** Label used in the delivery log (default "<format>-<n>"). */
+    name: z.string().optional(),
+    /** Webhook URL (not used for email). Use ${VAR} so the secret URL stays out of the file. */
+    url: z.string().min(1).optional(),
+    format: z.enum(["slack", "discord", "ntfy", "json", "email"]),
+    events: z.array(z.enum(ALERT_EVENTS)).min(1),
+    /** Tool-name globs that count as "risky" (default: *delete*, *drop*, *remove*, *destroy*, *truncate*). */
+    risky: z.array(z.string()).optional(),
+    /** Optional glob on the upstream name. */
+    server: z.string().optional(),
+    /** Extra request headers; values may use ${VAR}. */
+    headers: z.record(z.string(), z.string()).optional(),
+    /** email: sender address, e.g. "Atto <atto@example.com>". */
+    from: z.string().optional(),
+    /** email: one or more recipients. */
+    to: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
+    /** email: environment variable holding smtp(s)://user:pass@host:port (default ATTO_SMTP_URL). */
+    smtpUrlEnv: z.string().default("ATTO_SMTP_URL"),
+  })
+  .superRefine((a, ctx) => {
+    if (a.format === "email") {
+      if (!a.from) ctx.addIssue({ code: "custom", path: ["from"], message: "email alerts need a from address" });
+      if (!a.to) ctx.addIssue({ code: "custom", path: ["to"], message: "email alerts need at least one to address" });
+    } else if (!a.url) {
+      ctx.addIssue({ code: "custom", path: ["url"], message: `${a.format} alerts need a url` });
+    }
+  });
 
 export const ConfigSchema = z.object({
   /** SQLite file, relative to the config file. */

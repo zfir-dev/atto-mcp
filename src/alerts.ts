@@ -3,6 +3,7 @@ import { approvalLinks, linkSecret } from "./links.js";
 import { makeRedactor, type Redactor } from "./redact.js";
 import { globToRegExp } from "./rules.js";
 import type { Approval, AttoStore, Entry } from "./store.js";
+import { emailSender, smtpSecrets } from "./email.js";
 
 export const DEFAULT_RISKY = ["*delete*", "*drop*", "*remove*", "*destroy*", "*truncate*"];
 
@@ -51,7 +52,7 @@ const short = (v: unknown, max = 300) => {
 const slackEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const asciiHeader = (s: string) => s.replace(/[^\x20-\x7e]/g, "").slice(0, 200);
 
-export function formatWebhook(format: AlertConfig["format"], msg: AlertMessage): { body: string; headers: Record<string, string> } {
+export function formatWebhook(format: Exclude<AlertConfig["format"], "email">, msg: AlertMessage): { body: string; headers: Record<string, string> } {
   const text = [msg.title, ...msg.lines].join("\n");
   if (format === "slack") {
     const blocks: unknown[] = [{ type: "section", text: { type: "mrkdwn", text: `*${slackEscape(msg.title)}*\n${msg.lines.map(slackEscape).join("\n")}` } }];
@@ -134,21 +135,36 @@ class HttpStatusError extends Error {
 }
 
 export const webhookSender: Sender = async (alert, msg, signal) => {
-  const url = interpolateEnv(alert.url);
+  const url = interpolateEnv(alert.url ?? "");
   if (!/^https?:\/\//.test(url)) throw new Error("webhook URL is empty or not http(s) (is its ${VAR} set?)");
-  const { body, headers } = formatWebhook(alert.format as AlertConfig["format"], msg);
+  const { body, headers } = formatWebhook(alert.format as Exclude<AlertConfig["format"], "email">, msg);
   const res = await fetch(url, { method: "POST", headers: { ...headers, ...(interpolateRecord(alert.headers) ?? {}) }, body, signal });
   await res.arrayBuffer().catch(() => undefined);
   if (!res.ok) throw new HttpStatusError(res.status);
   return res.status;
 };
 
+/** Values that must never appear in logs for this alert. */
+function alertSecrets(alert: ResolvedAlert): string[] {
+  const out: string[] = [];
+  if (alert.url) out.push(interpolateEnv(alert.url));
+  if (alert.format === "email") out.push(...smtpSecrets(process.env[alert.smtpUrlEnv]));
+  return out.filter((s) => s.length >= 4);
+}
+
 /** Never throws, never waits on the caller: alerts are best-effort side channels. */
 export function attachAlerts(store: AttoStore, config: LoadedConfig, opts: AlertOptions = {}) {
   const timeoutMs = opts.timeoutMs ?? 5000;
   const retries = opts.retries ?? 3;
   const backoffMs = opts.backoffMs ?? 500;
-  const senders: Record<string, Sender> = { slack: webhookSender, discord: webhookSender, ntfy: webhookSender, json: webhookSender, ...opts.senders };
+  const senders: Record<string, Sender> = {
+    slack: webhookSender,
+    discord: webhookSender,
+    ntfy: webhookSender,
+    json: webhookSender,
+    email: emailSender(),
+    ...opts.senders,
+  };
   const redact: Redactor = makeRedactor(config.redact);
   const alerts: ResolvedAlert[] = config.alerts.map((a, i) => ({ ...a, name: a.name ?? `${a.format}-${i + 1}` }));
   const inflight = new Set<Promise<DeliveryResult>>();
@@ -157,11 +173,10 @@ export function attachAlerts(store: AttoStore, config: LoadedConfig, opts: Alert
     process.stderr.write(`[atto] alerts: $${config.alertSecretEnv} is not set (32+ characters), so approval alerts will not carry approve/reject links\n`);
   }
 
-  /** Strip anything secret-looking, including the webhook URL itself, from error text. */
+  /** Strip anything secret-looking, including the webhook URL or SMTP credentials, from error text. */
   const cleanError = (alert: ResolvedAlert, err: unknown) => {
     let text = err instanceof Error ? `${err.message}${err.cause instanceof Error ? `: ${err.cause.message}` : ""}` : String(err);
-    const url = interpolateEnv(alert.url);
-    if (url) text = text.split(url).join("[webhook url]");
+    for (const secret of alertSecrets(alert)) text = text.split(secret).join("[secret]");
     return String(redact(text)).slice(0, 300);
   };
 
