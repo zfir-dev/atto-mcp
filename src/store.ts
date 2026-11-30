@@ -318,7 +318,7 @@ export class AttoStore {
       try {
         l(event);
       } catch (err) {
-        process.stderr.write(`[atto] approval listener failed: ${(err as Error).message}\n`);
+        process.stderr.write(`[atto-mcp] approval listener failed: ${(err as Error).message}\n`);
       }
     }
   }
@@ -410,7 +410,7 @@ export class AttoStore {
         try {
           l(entry);
         } catch (err) {
-          process.stderr.write(`[atto] append listener failed: ${(err as Error).message}\n`);
+          process.stderr.write(`[atto-mcp] append listener failed: ${(err as Error).message}\n`);
         }
       }
       return entry;
@@ -445,7 +445,7 @@ export class AttoStore {
     return rows.map(rowToEntry);
   }
 
-  /** Entries with seq greater than `afterSeq`, oldest first (for `atto log -f`). */
+  /** Entries with seq greater than `afterSeq`, oldest first (for `atto-mcp log -f`). */
   since(afterSeq: number, limit = 500): Entry[] {
     const rows = this.db
       .prepare("SELECT * FROM entries WHERE seq > ? ORDER BY seq ASC LIMIT ?")

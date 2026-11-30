@@ -88,9 +88,9 @@ export function attachAnchor(store: AttoStore, cfg: { filePath?: string; webhook
       signal: AbortSignal.timeout(5000),
     })
       .then((r) => {
-        if (!r.ok) process.stderr.write(`[atto] anchor webhook answered ${r.status}\n`);
+        if (!r.ok) process.stderr.write(`[atto-mcp] anchor webhook answered ${r.status}\n`);
       })
-      .catch((err) => process.stderr.write(`[atto] anchor webhook failed: ${(err as Error).message}\n`))
+      .catch((err) => process.stderr.write(`[atto-mcp] anchor webhook failed: ${(err as Error).message}\n`))
       .finally(() => inflight.delete(p));
     inflight.add(p);
   };

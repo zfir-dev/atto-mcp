@@ -4,7 +4,7 @@
  *   --kind notes    acme-notes: list/create/search/delete/share notes (in memory)
  *   --kind weather  weather-demo: fake forecasts
  *   --kind files    sandbox-files: read/write files, confined to --root
- *   --data <file>   (notes) persist notes to a JSON file so separate processes (e.g. `atto undo`) see the same notes
+ *   --data <file>   (notes) persist notes to a JSON file so separate processes (e.g. `atto-mcp undo`) see the same notes
  */
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";

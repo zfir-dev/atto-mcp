@@ -89,7 +89,7 @@ export function createProxyServer(opts: ProxyOptions) {
   const capabilities: ServerCapabilities = { tools: {} };
   if (withResources.length) capabilities.resources = {};
   if (withPrompts.length) capabilities.prompts = {};
-  const server = new Server({ name: "atto", version: VERSION }, { capabilities });
+  const server = new Server({ name: "atto-mcp", version: VERSION }, { capabilities });
 
   let toolRoutes = new Map<string, Route<Tool>>();
   let promptRoutes = new Map<string, Route<Prompt>>();
@@ -116,7 +116,7 @@ export function createProxyServer(opts: ProxyOptions) {
       for (const tool of tools) {
         const name = exposedName(upstream, tool.name);
         if (next.has(name)) {
-          process.stderr.write(`[atto] duplicate tool name "${name}" from "${upstream.name}" ignored; set "toolPrefix": "always"\n`);
+          process.stderr.write(`[atto-mcp] duplicate tool name "${name}" from "${upstream.name}" ignored; set "toolPrefix": "always"\n`);
           continue;
         }
         next.set(name, { upstream, item: tool });
@@ -196,7 +196,7 @@ export function createProxyServer(opts: ProxyOptions) {
       }
       if (decision.action === "require-approval") {
         const approval = opts.store.createApproval({ sessionId, agent, server: p.server, tool: p.target, args: safeArgs });
-        process.stderr.write(`[atto] ${p.target} is waiting for approval in the dashboard (id ${approval.id})\n`);
+        process.stderr.write(`[atto-mcp] ${p.target} is waiting for approval in the dashboard (id ${approval.id})\n`);
         const deadline = Date.now() + approvalTimeoutMs;
         let outcome = opts.store.getApproval(approval.id)?.decision ?? null;
         while (!outcome && Date.now() < deadline) {
@@ -220,13 +220,13 @@ export function createProxyServer(opts: ProxyOptions) {
     try {
       after = p.beforeRun?.();
     } catch (err) {
-      process.stderr.write(`[atto] before-call hook failed: ${(err as Error).message}\n`);
+      process.stderr.write(`[atto-mcp] before-call hook failed: ${(err as Error).message}\n`);
     }
     const finish = (entry: Entry) => {
       try {
         after?.(entry);
       } catch (err) {
-        process.stderr.write(`[atto] after-call hook failed: ${(err as Error).message}\n`);
+        process.stderr.write(`[atto-mcp] after-call hook failed: ${(err as Error).message}\n`);
       }
     };
     try {

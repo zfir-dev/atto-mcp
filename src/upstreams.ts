@@ -12,7 +12,7 @@ export interface UpstreamHandle {
 }
 
 export async function connectUpstream(name: string, spec: UpstreamConfig, baseDir: string): Promise<UpstreamHandle> {
-  const client = new Client({ name: "atto-proxy", version: VERSION });
+  const client = new Client({ name: "atto-mcp", version: VERSION });
   if (spec.type === "stdio") {
     const transport = new StdioClientTransport({
       command: spec.command,
@@ -42,7 +42,7 @@ export async function connectUpstreams(config: LoadedConfig, log: (msg: string) 
     try {
       handles.push(await connectUpstream(name, spec, config.baseDir));
     } catch (err) {
-      log(`[atto] could not connect upstream "${name}": ${(err as Error).message}`);
+      log(`[atto-mcp] could not connect upstream "${name}": ${(err as Error).message}`);
     }
   }
   return handles;
