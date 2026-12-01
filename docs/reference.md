@@ -39,7 +39,14 @@ node dist/cli.js -c examples/atto.config.json ui     # http://127.0.0.1:4545
 
 ## Configure
 
-Create `atto.config.json` (or pass `--config`, or set `ATTO_CONFIG`):
+`atto-mcp init` writes a starter `atto.config.json` in the current directory and prints the `mcpServers` entry for your MCP client:
+
+- Contents: one example stdio upstream (`example-notes`, with its token read from `${NOTES_TOKEN}`), the default `redact` keys with `patterns: true`, a `deny` rule for `*delete*`, a `require-approval` rule for `send_*`, `approvalTimeoutMs`, empty `undo.inverses` and empty `alerts`. Everything else takes its schema default.
+- JSON has no comments, so each section has a `"//<section>"` note key with an example; the schema ignores unknown keys, so the file loads as written. Delete the notes whenever you like.
+- It refuses to overwrite an existing file (exit 1) unless `--force`. `-o, --out <file>` writes a different file name, relative to the current directory.
+- The snippet it prints (stdout; the other messages go to stderr, so `atto-mcp init > snippet.json` works) uses `"command": "npx", "args": ["-y", "atto-mcp", "proxy", "--config", "<absolute path>"]`.
+
+Or write `atto.config.json` yourself (or pass `--config`, or set `ATTO_CONFIG`):
 
 ```json
 {
@@ -254,6 +261,7 @@ The npm package and the command are `atto-mcp` (the npm name `atto` is taken). T
 
 | Command | What it does |
 | --- | --- |
+| `atto-mcp init [-o file] [--force]` | Write a starter `atto.config.json` in the current directory and print the MCP client snippet. |
 | `atto-mcp proxy [--session id]` | Run the MCP proxy on stdio (this is what your client launches). |
 | `atto-mcp proxy --http [-p 4546] [--host 127.0.0.1] [--token-env ATTO_PROXY_TOKEN] [--allow-host h]` | Serve streamable HTTP for remote agents. |
 | `atto-mcp ui [-p 4545] [--host 127.0.0.1] [--allow-host h]` | Serve the dashboard (and the approve/reject link pages). Binds to localhost by default. |

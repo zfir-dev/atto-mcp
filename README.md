@@ -56,6 +56,18 @@ To use it with your own agent, point the agent at Atto instead of at its tools. 
 
 The agent still sees the same tools. It just goes through Atto now.
 
+### Set up your own
+
+In the folder where you want to keep Atto's settings and log, run:
+
+```bash
+npx -y atto-mcp init
+```
+
+This makes a starter `atto.config.json` and prints the exact lines to paste into Claude Desktop or Cursor. Open the file, swap the example server for the tools you really use, and you're set. It won't overwrite a config you already have (add `--force` if you really want a fresh one).
+
+Until `atto-mcp` is on npm, run `node /path/to/atto-mcp/dist/cli.js init` from your clone instead.
+
 ## A simple config
 
 `atto.config.json`:
