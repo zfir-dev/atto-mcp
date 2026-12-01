@@ -1,6 +1,6 @@
 # Atto
 
-`atto-mcp` on npm · [github.com/zfir-dev/atto-mcp](https://github.com/zfir-dev/atto-mcp)
+[![npm](https://img.shields.io/npm/v/atto-mcp)](https://www.npmjs.com/package/atto-mcp) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **Atto is like a security camera with a rewind button for your AI agent.**
 
@@ -25,21 +25,19 @@ Agents are useful because they can change real things. That's also what makes th
 
 ## Quick start
 
-You need Node.js 22.13 or newer.
+You need Node.js 22.13 or newer. There's nothing to install first: `npx` fetches Atto the first time you run it.
+
+**1. Make a config.** In the folder where you want to keep Atto's settings and log, run:
 
 ```bash
-git clone https://github.com/zfir-dev/atto-mcp.git
-cd atto-mcp
-npm install
-npm run build
-npm link        # optional: lets you type `atto-mcp` instead of `node dist/cli.js`
-
-# try it with the made-up demo tools
-node dist/cli.js -c examples/atto.config.json seed-demo   # records some sample agent actions
-node dist/cli.js -c examples/atto.config.json ui          # open http://127.0.0.1:4545
+npx -y atto-mcp init
 ```
 
-To use it with your own agent, point the agent at Atto instead of at its tools. For Claude Desktop or Cursor:
+This makes a starter `atto.config.json` and prints the lines to paste into your agent's settings. It won't overwrite a config you already have (add `--force` if you really want a fresh one).
+
+**2. Add your tools.** Open `atto.config.json` and swap the example server for the MCP servers your agent really uses.
+
+**3. Point your agent at Atto** instead of at its tools. For Claude Desktop or Cursor, paste what `init` printed. It looks like this:
 
 ```json
 {
@@ -52,21 +50,28 @@ To use it with your own agent, point the agent at Atto instead of at its tools. 
 }
 ```
 
-`atto-mcp` isn't on npm yet. Until it is, run it from your clone instead: `"command": "node"`, `"args": ["/path/to/atto-mcp/dist/cli.js", "proxy", "--config", "/path/to/atto.config.json"]`.
-
 The agent still sees the same tools. It just goes through Atto now.
 
-### Set up your own
-
-In the folder where you want to keep Atto's settings and log, run:
+**4. Watch what it does:**
 
 ```bash
-npx -y atto-mcp init
+npx -y atto-mcp ui --config /path/to/atto.config.json   # open http://127.0.0.1:4545
 ```
 
-This makes a starter `atto.config.json` and prints the exact lines to paste into Claude Desktop or Cursor. Open the file, swap the example server for the tools you really use, and you're set. It won't overwrite a config you already have (add `--force` if you really want a fresh one).
+If you'd rather type `atto-mcp` directly (as in the examples below), install it once with `npm install -g atto-mcp`.
 
-Until `atto-mcp` is on npm, run `node /path/to/atto-mcp/dist/cli.js init` from your clone instead.
+### Try the demo first
+
+Want to see it before connecting a real agent? The repo has made-up demo tools:
+
+```bash
+git clone https://github.com/zfir-dev/atto-mcp.git
+cd atto-mcp
+npm install
+npm run build
+node dist/cli.js -c examples/atto.config.json seed-demo   # records some sample agent actions
+node dist/cli.js -c examples/atto.config.json ui          # open http://127.0.0.1:4545
+```
 
 ## A simple config
 
