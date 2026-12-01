@@ -14,6 +14,7 @@ import { fileGuardHook } from "./guard.js";
 import { attachAlerts } from "./alerts.js";
 import { planUndo, undoEntry, UndoError } from "./undo.js";
 import { VERSION } from "./version.js";
+import { DEFAULT_CONFIG_FILE, initConfig, InitError } from "./init.js";
 
 const err = (msg: string) => process.stderr.write(msg + "\n");
 
@@ -269,6 +270,27 @@ program
     const n = await seedDemo(config, store);
     console.log(`Recorded ${n} demo entries in ${config.dbPath}`);
     await background.flush();
+  });
+
+program
+  .command("init")
+  .description(`write a starter ${DEFAULT_CONFIG_FILE} in the current directory and print the MCP client snippet`)
+  .option("-o, --out <file>", "file to write, relative to the current directory", DEFAULT_CONFIG_FILE)
+  .option("-f, --force", "overwrite the file if it exists")
+  .action((o: { out: string; force?: boolean }) => {
+    try {
+      const { path, snippet } = initConfig({ file: o.out, force: o.force });
+      err(`[atto-mcp] wrote ${path}`);
+      err("Edit its upstreams, then add this to your MCP client config (Claude Desktop: claude_desktop_config.json, Cursor: ~/.cursor/mcp.json):\n");
+      process.stdout.write(snippet + "\n");
+      err("\nThen run `npx -y atto-mcp ui --config " + path + "` to watch what the agent does.");
+    } catch (e) {
+      if (e instanceof InitError) {
+        err(`[atto-mcp] ${e.message}`);
+        process.exit(1);
+      }
+      throw e;
+    }
   });
 
 program.parseAsync().catch((e) => {
