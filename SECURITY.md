@@ -17,7 +17,7 @@ Please report security problems privately. Don't open a public issue or pull req
 2. Choose **Report a vulnerability**.
 3. Describe what you found, the version you tested, and the steps to reproduce it.
 
-If you can't use GitHub for some reason, email **prs@zfir.dev** with the same details.
+If you can't use GitHub for some reason, email **izafirsk@gmail.com** with the same details.
 
 Please don't include real secrets, tokens or personal data in a report. A made-up example is enough.
 
