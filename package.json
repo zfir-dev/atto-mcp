@@ -30,7 +30,8 @@
     "dist",
     "public",
     "docs",
-    "examples",
+    "examples/atto.config.json",
+    "examples/atto.config.http.json",
     "README.md"
   ],
   "engines": {
