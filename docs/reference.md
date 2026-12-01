@@ -28,11 +28,17 @@ agent (MCP client) ──stdio or HTTP──▶ atto-mcp proxy ──stdio / str
 Requires Node.js 22.13+ (uses the built-in `node:sqlite`).
 
 ```bash
+npx -y atto-mcp init                                  # starter atto.config.json + MCP client snippet
+npx -y atto-mcp ui --config ./atto.config.json        # http://127.0.0.1:4545
+npm install -g atto-mcp                               # optional: puts `atto-mcp` (and the alias `atto`) on your PATH
+```
+
+From a clone (development, or the made-up demo upstreams):
+
+```bash
 npm install
 npm run build
-npm link            # optional: puts `atto-mcp` (and the short alias `atto`) on your PATH
-
-# try it with the made-up demo upstreams
+npm link            # optional: puts your local build on your PATH as `atto-mcp` / `atto`
 node dist/cli.js -c examples/atto.config.json seed-demo
 node dist/cli.js -c examples/atto.config.json ui     # http://127.0.0.1:4545
 ```
@@ -240,7 +246,7 @@ Client config for an HTTP-capable client:
 }
 ```
 
-If you installed it globally or ran `npm link`, use `"command": "atto-mcp"` with `"args": ["proxy", "--config", "…"]`. Before it is published to npm, or to run straight from a clone, use `"command": "node"` and `"args": ["/path/to/atto-mcp/dist/cli.js", "proxy", "--config", "…"]`. Replace your existing server entries with the single `atto-mcp` entry; the agent still sees the same tools.
+If you installed it globally (`npm install -g atto-mcp`) or ran `npm link`, use `"command": "atto-mcp"` with `"args": ["proxy", "--config", "…"]`. To run straight from a clone, use `"command": "node"` and `"args": ["/path/to/atto-mcp/dist/cli.js", "proxy", "--config", "…"]`. Replace your existing server entries with the single `atto-mcp` entry; the agent still sees the same tools.
 
 
 ## Names
