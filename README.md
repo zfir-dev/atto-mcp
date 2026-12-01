@@ -191,6 +191,7 @@ Every entry is linked to the one before it with a fingerprint (a hash), so chang
 
 - [docs/reference.md](docs/reference.md): every config option, alerts in detail, the HTTP mode for remote agents, secret hiding, replay, the full CLI, and the limits.
 - `npm test` runs the test suite.
+- [site/](site/): the landing page (SvelteKit + Flowbite Svelte, static build). It isn't part of the npm package.
 
 ## License
 
