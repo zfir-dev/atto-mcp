@@ -44,7 +44,7 @@
 				Agents are useful because they can change real things. When something goes wrong, you want to know exactly what happened and put it back.
 			</p>
 		</div>
-		<div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+		<div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
 			{#each features as f (f.title)}
 				<Card class="max-w-none p-6">
 					<div class="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-primary-100 text-primary-700 dark:bg-primary-900 dark:text-primary-300">

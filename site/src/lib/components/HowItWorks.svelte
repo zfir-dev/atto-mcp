@@ -11,7 +11,7 @@
 <section id="how-it-works" class="scroll-mt-20 bg-white dark:bg-gray-900">
 	<div class="mx-auto max-w-6xl px-4 py-16 sm:py-20">
 		<h2 class="mb-12 text-center text-3xl font-bold tracking-tight text-gray-900 dark:text-white">How it works</h2>
-		<ol class="grid gap-8 md:grid-cols-3">
+		<ol class="grid grid-cols-1 gap-8 md:grid-cols-3">
 			{#each steps as step, i (step.title)}
 				<li class="flex min-w-0 flex-col">
 					<span class="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-primary-600 font-bold text-white">{i + 1}</span>

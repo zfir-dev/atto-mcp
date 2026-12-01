@@ -14,9 +14,9 @@
 	<div class="mx-auto max-w-6xl px-4 py-16 sm:py-20">
 		<div class="mx-auto mb-12 max-w-2xl text-center">
 			<h2 class="mb-4 text-3xl font-bold tracking-tight text-gray-900 dark:text-white">See it in action</h2>
-			<p class="text-lg text-gray-600 dark:text-gray-400">The dashboard comes with Atto. Run <code>npx -y atto-mcp ui</code> and open it in your browser.</p>
+			<p class="text-lg text-gray-600 dark:text-gray-400">The dashboard comes with Atto. Run <code class="whitespace-nowrap">npx -y atto-mcp ui</code> and open it in your browser.</p>
 		</div>
-		<div class="grid gap-8 md:grid-cols-2">
+		<div class="grid grid-cols-1 gap-8 md:grid-cols-2">
 			{#each shots as shot (shot.file)}
 				<figure class="flex min-w-0 flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
 					<a href={asset(shot.file)} class="block h-72 overflow-hidden border-b border-gray-200 bg-gray-100 sm:h-80 dark:border-gray-700 dark:bg-gray-900" aria-label="Open full screenshot: {shot.title}">
