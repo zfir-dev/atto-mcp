@@ -77,6 +77,23 @@ const UndoSchema = z
   })
   .prefault({});
 
+export const ALERT_EVENTS = ["blocked", "approval_pending", "approval_resolved", "undo", "risky"] as const;
+
+const AlertSchema = z.object({
+  /** Label used in the delivery log (default "<format>-<n>"). */
+  name: z.string().optional(),
+  /** Webhook URL. Use ${VAR} so the secret URL stays out of the file. */
+  url: z.string().min(1),
+  format: z.enum(["slack", "discord", "ntfy", "json"]),
+  events: z.array(z.enum(ALERT_EVENTS)).min(1),
+  /** Tool-name globs that count as "risky" (default: *delete*, *drop*, *remove*, *destroy*, *truncate*). */
+  risky: z.array(z.string()).optional(),
+  /** Optional glob on the upstream name. */
+  server: z.string().optional(),
+  /** Extra request headers; values may use ${VAR}. */
+  headers: z.record(z.string(), z.string()).optional(),
+});
+
 export const ConfigSchema = z.object({
   /** SQLite file, relative to the config file. */
   db: z.string().default("./atto.db"),
@@ -97,6 +114,11 @@ export const ConfigSchema = z.object({
   /** Also record resources/list, resources/templates/list and prompts/list calls. */
   logLists: z.boolean().default(true),
   undo: UndoSchema,
+  alerts: z.array(AlertSchema).default([]),
+  /** Where people reach the dashboard (used in approve/reject links). Use your tunnel URL for phone use. */
+  publicUrl: z.string().url().default("http://127.0.0.1:4545"),
+  /** Environment variable holding the secret that signs approve/reject links (32+ characters). */
+  alertSecretEnv: z.string().default("ATTO_ALERT_SECRET"),
   /** Results bigger than this (as JSON) are stored truncated, with their size. */
   maxStoredResultBytes: z.number().int().positive().default(64 * 1024),
   upstreams: z.record(z.string().regex(/^[A-Za-z0-9_-]+$/, "upstream names may only use letters, digits, - and _"), UpstreamSchema),
@@ -106,6 +128,8 @@ export type AttoConfig = z.infer<typeof ConfigSchema>;
 export type UpstreamConfig = z.infer<typeof UpstreamSchema>;
 export type FileGuardConfig = z.infer<typeof FileGuardSchema>;
 export type InverseConfig = z.infer<typeof InverseSchema>;
+export type AlertConfig = z.infer<typeof AlertSchema>;
+export type AlertEventName = (typeof ALERT_EVENTS)[number];
 
 export interface LoadedConfig extends AttoConfig {
   /** Absolute path of the config file. */

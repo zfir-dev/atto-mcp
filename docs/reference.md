@@ -131,6 +131,56 @@ Undo is always an explicit human action: `atto undo <id>` shows the plan, `--yes
 - If the file changed again after the call, undo refuses rather than overwrite newer work; `atto undo <id> --yes --force` overrides that.
 - Files over `maxBytes` aren't snapshotted. Snapshots live in the database (`snapshots` table) and aren't part of the hash chain; the undo itself is.
 
+## Alerts
+
+```json
+"alerts": [
+  {
+    "name": "ops-slack",
+    "url": "${SLACK_WEBHOOK_URL}",
+    "format": "slack",
+    "events": ["blocked", "approval_pending", "approval_resolved", "undo", "risky"],
+    "risky": ["*delete*", "*drop*", "*transfer*"],
+    "server": "pinecrest-*",
+    "headers": { "X-Team": "lumen" }
+  }
+],
+"publicUrl": "https://atto.example.com",
+"alertSecretEnv": "ATTO_ALERT_SECRET"
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Label in the delivery log and for `atto alert test <name>` (default `<format>-<n>`). |
+| `url` | Webhook URL. `${VAR}` is read from the environment, so keep the secret URL out of the file. |
+| `format` | `slack` (Block Kit message with URL buttons), `discord` (message with links, mentions disabled), `ntfy` (plain text with `Title`, `Priority`, `Tags` and `Actions` view buttons), `json` (`{event, title, lines, links, data}`). |
+| `events` | Any of `blocked`, `approval_pending`, `approval_resolved` (approved, rejected, or timed out, with who decided: `dashboard`, `link`, `timeout`), `undo` (ok or failed), `risky`. |
+| `risky` | Tool-name globs for the `risky` event (default `*delete*`, `*drop*`, `*remove*`, `*destroy*`, `*truncate*`). A blocked call sends `blocked`, not `risky`. |
+| `server` | Optional glob on the upstream name. |
+| `headers` | Extra request headers; values may use `${VAR}`. |
+
+**When alerts fire.** Alerts are sent by whichever Atto process sees the event: the proxy (blocked, risky, approval requested, approval timed out), the dashboard (decisions made there or through links, undo from the dashboard) and the CLI (`atto undo`). Give each process the same config and environment.
+
+**Delivery.** Every alert is sent in the background with a 5 s timeout and up to 3 retries (0.5 s, 1 s, 2 s backoff). 4xx answers other than 408/429 are not retried. A tool call never waits for an alert and never fails because of one. Results go to the `alert_deliveries` table (`atto alert log`): alert name, event, ok, attempts, HTTP status and a cleaned-up error. They are deliberately **not** part of the hash chain or logged as entries: they are notifications about entries that are already chained, they change while retrying, and mixing them in would flood the action log with non-actions.
+
+**Content and secrets.** Alert text is built from the logged (already redacted) entry and passed through the redactor again, arguments are shortened to 300 characters, and webhook URLs are scrubbed out of delivery errors. Webhook URLs, tokens and the link secret are never written to the log.
+
+### Approve/reject links
+
+With `approval_pending` alerts and `ATTO_ALERT_SECRET` set (32+ characters), messages carry Approve and Reject links to `<publicUrl>/approve?t=<token>`.
+
+- The token is `base64url(payload).base64url(HMAC-SHA256(secret, payload))` with the approval id, the decision and an expiry (when the approval would time out). Changed or forged tokens are refused.
+- **GET never acts.** It shows a confirm page with the tool, server and (redacted) arguments; only the page's POST button decides.
+- **Single use.** An approval can only be decided once, so after the first decision (by link, dashboard or timeout) both links stop working.
+- The page is served by `atto ui`, which needs the same secret. It answers to `publicUrl`'s hostname automatically; add others with `atto ui --allow-host <name>`. The pages send `no-store`, `no-referrer`, `X-Frame-Options: DENY` and a strict CSP.
+- For phone use, expose the dashboard through a tunnel (e.g. Cloudflare Tunnel to `127.0.0.1:4545`) and set `publicUrl` to the tunnel URL. Anyone holding a valid link can decide that one approval, so treat the messages like the approvals they are.
+- Without the secret, approval alerts still go out, without links ("open the dashboard").
+
+### Commands
+
+- `atto alert test [name]`: sends a test message to every alert (or one) and prints the result of each; exits 1 if any failed.
+- `atto alert log [-n 20]`: recent deliveries.
+
 ## Remote agents (HTTP)
 
 ```bash
@@ -172,11 +222,12 @@ Without `npm link`, use `"command": "node"` and `"args": ["/path/to/atto/dist/cl
 | --- | --- |
 | `atto proxy [--session id]` | Run the MCP proxy on stdio (this is what your client launches). |
 | `atto proxy --http [-p 4546] [--host 127.0.0.1] [--token-env ATTO_PROXY_TOKEN] [--allow-host h]` | Serve streamable HTTP for remote agents. |
-| `atto ui [-p 4545] [--host 127.0.0.1]` | Serve the dashboard. Binds to localhost by default. |
+| `atto ui [-p 4545] [--host 127.0.0.1] [--allow-host h]` | Serve the dashboard (and the approve/reject link pages). Binds to localhost by default. |
 | `atto verify [--anchor file] [--require-anchor]` | Check the hash chain and the anchor; exits 1 if the log was tampered with or truncated. |
 | `atto anchor` | Write the current head to the anchor file and print it. |
 | `atto replay <entryId> --yes` | Re-run a recorded call (real side effects). |
 | `atto undo <entryId> [--yes] [--force]` | Show the undo plan; with `--yes`, undo the call. |
+| `atto alert test [name]` / `atto alert log` | Send a test alert / show recent alert deliveries. |
 | `atto log [-n 20] [-f] [--json]` | Show or follow recent entries. |
 | `atto seed-demo` | Record sample calls through the demo upstreams. |
 
@@ -190,6 +241,7 @@ All commands take `-c, --config <path>`.
 - Undo only reverses what it knows about: a configured or hinted inverse tool, or one file snapshot. It doesn't follow side effects inside the upstream (emails sent, money moved), and file snapshots cover single files written by matching tools, not shell commands or directory moves.
 - Resource subscriptions, completions, sampling and elicitation are not proxied yet.
 - The HTTP downstream has one shared token (no per-agent tokens or OAuth yet).
+- Alerts are best effort: if every retry fails, the alert is dropped (and logged as failed); there is no persistent outbox yet. Each process sends its own alerts, so an event is only alerted by a process that has the alerts config.
 
 ## Development
 
