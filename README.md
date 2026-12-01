@@ -1,6 +1,6 @@
 # Atto
 
-[![npm](https://img.shields.io/npm/v/atto-mcp)](https://www.npmjs.com/package/atto-mcp) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![npm](https://img.shields.io/npm/v/atto-mcp)](https://www.npmjs.com/package/atto-mcp) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![zfir-dev/atto-mcp MCP server](https://glama.ai/mcp/servers/zfir-dev/atto-mcp/badges/score.svg)](https://glama.ai/mcp/servers/zfir-dev/atto-mcp)
 
 **Atto is like a security camera with a rewind button for your AI agent.**
 
