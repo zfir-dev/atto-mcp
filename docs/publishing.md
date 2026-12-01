@@ -2,7 +2,7 @@
 
 ## 1. npm
 
-1. Bump the version in `package.json`, `package-lock.json`, `src/version.ts` and both `version` fields in `server.json` (`test/registry.test.ts` fails if they drift).
+1. Bump the version in `package.json`, `package-lock.json`, `src/version.ts` both `version` fields in `server.json` and `mcpb/manifest.json` (`test/registry.test.ts` and `test/bundle.test.ts` fail if they drift).
 2. Merge to `main`, then from a clean checkout of `main`:
 
 ```bash
@@ -31,6 +31,29 @@ Check it's live:
 curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.zfir-dev/atto-mcp"
 ```
 
-## 3. Other directories
+## 3. Smithery (MCPB bundle)
+
+Smithery lists local stdio servers as an [MCPB](https://github.com/modelcontextprotocol/mcpb) bundle (`smithery.yaml` is no longer used). The bundle carries its own `dist` and runtime `node_modules`, so it does not depend on what is on npm.
+
+`mcpb/manifest.json` runs `mcpb/server/index.js`, which starts `atto-mcp proxy` with the config file the user picks. The config is optional: left empty, it runs `atto-mcp proxy --demo` (a made-up notes server, state in `~/.atto-mcp/demo`), so Smithery and a fresh install see tools straight away.
+
+Build and check it from a clean checkout of `main`:
+
+```bash
+npm ci
+npm run bundle         # build, stage, mcpb validate, mcpb pack -> ./atto-mcp.mcpb (gitignored)
+npm run bundle:check   # unpack into a temp dir, start it with no settings, print tools/list
+```
+
+Publish (needs a Smithery account; the server name is `zfir-dev/atto-mcp`):
+
+```bash
+npx -y @smithery/cli@latest auth login
+npx -y @smithery/cli@latest mcp publish ./atto-mcp.mcpb -n zfir-dev/atto-mcp
+```
+
+Then finish the publishing flow on smithery.ai (server page, description, icon). For a new release, bump the version (step 1), rebuild the bundle and publish it again with the same command.
+
+## 4. Other directories
 
 Glama, PulseMCP and others read the official registry, and Glama also indexes the GitHub repo (`glama.json` lets `zfir` claim the listing). See the submission notes kept outside the repo for the rest.
