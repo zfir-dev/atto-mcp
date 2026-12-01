@@ -57,3 +57,7 @@ Then finish the publishing flow on smithery.ai (server page, description, icon).
 ## 4. Other directories
 
 Glama, PulseMCP and others read the official registry, and Glama also indexes the GitHub repo (`glama.json` lets `zfir` claim the listing). See the submission notes kept outside the repo for the rest.
+
+## 5. Bundle on GitHub releases
+
+The *Release bundle* workflow (`.github/workflows/release-bundle.yml`) builds the MCPB bundle (`npm run bundle` and `npm run bundle:check`) and attaches it to the release as `atto-mcp-<version>.mcpb`. It runs when a release is published; the tag must be `v<version>` matching `package.json`. To rebuild the asset for an existing release, run it from the Actions tab with that tag (it replaces the old file). It never creates releases or tags itself.
