@@ -1,0 +1,19 @@
+# Only package.json, package-lock.json, tsconfig.json, src/, public/ and docker/ are used by the Dockerfile.
+.git
+.github
+node_modules
+dist
+site
+test
+docs
+examples
+mcpb
+scripts
+.mcpb-stage
+*.mcpb
+*.db
+*.db-shm
+*.db-wal
+*.anchor.json
+.env
+.env.*

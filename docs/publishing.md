@@ -54,3 +54,16 @@ Glama, PulseMCP and others read the official registry, and Glama also indexes th
 ## 5. Bundle on GitHub releases
 
 The *Release bundle* workflow (`.github/workflows/release-bundle.yml`) builds the MCPB bundle (`npm run bundle` and `npm run bundle:check`) and attaches it to the release as `atto-mcp-<version>.mcpb`. It runs when a release is published; the tag must be `v<version>` matching `package.json`. To rebuild the asset for an existing release, run it from the Actions tab with that tag (it replaces the old file). It never creates releases or tags itself.
+
+## 6. Docker image and Docker MCP Catalog
+
+The root `Dockerfile` builds a stdio image (`node:22-slim`, multi-stage, runs as `node`). Its entry point is `docker/entrypoint.mjs`: with arguments it runs `atto-mcp <args>`; with none it runs `atto-mcp proxy` on `$ATTO_CONFIG` (default `/config/atto.config.json`) when that file exists, and the built-in demo otherwise (`$ATTO_DEMO_DIR`, default `/data/demo`). That way the catalog's tool listing works with no setup. The landing page in `site/` is deployed separately and does not use this file.
+
+Smoke test it:
+
+```bash
+docker build -t atto-mcp:dev .
+docker run -i --rm atto-mcp:dev   # then send initialize + tools/list on stdin: 6 demo tools
+```
+
+For the [Docker MCP Catalog](https://github.com/docker/mcp-registry), Docker builds and hosts the image itself (`mcp/atto-mcp`) from this Dockerfile at a pinned commit. The entry is a `servers/atto-mcp/server.yaml` in a PR to `docker/mcp-registry` with `source.commit` set to the full SHA of a `main` commit that has the Dockerfile. When the Dockerfile changes, open a follow-up PR there that bumps the commit.
