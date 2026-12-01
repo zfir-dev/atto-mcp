@@ -23,6 +23,11 @@
             </span>
           </template>
         </li>
+        <li x-show="overview.anchor">
+          <ins x-show="overview.anchor?.status === 'ok'" :data-tooltip="overview.anchor?.message">Anchored</ins>
+          <del x-show="overview.anchor?.status === 'truncated' || overview.anchor?.status === 'mismatch'" x-text="overview.anchor?.message"></del>
+          <small x-show="overview.anchor?.status === 'missing'" :data-tooltip="overview.anchor?.message">No anchor</small>
+        </li>
         <li><label><input type="checkbox" role="switch" x-model="live"> Live</label></li>
       </ul>
     </nav>
@@ -56,6 +61,10 @@
     <section x-show="tab === 'entries'">
       <div class="grid">
         <input type="search" placeholder="Search args, results, errors…" x-model.debounce.300ms="filters.q" @input.debounce.300ms="load()">
+        <select x-model="filters.kind" @change="load()">
+          <option value="">All types</option>
+          <template x-for="k in overview.facets?.kinds ?? []" :key="k"><option :value="k" x-text="k"></option></template>
+        </select>
         <select x-model="filters.server" @change="load()">
           <option value="">All servers</option>
           <template x-for="s in overview.facets?.servers ?? []" :key="s"><option :value="s" x-text="s"></option></template>
@@ -75,13 +84,14 @@
       <div class="overflow-auto">
         <table class="striped">
           <thead>
-            <tr><th>Time</th><th>Agent</th><th>Server</th><th>Tool</th><th>Status</th><th>Duration</th><th>Chain</th></tr>
+            <tr><th>Time</th><th>Agent</th><th>Type</th><th>Server</th><th>Tool / resource / prompt</th><th>Status</th><th>Duration</th><th>Chain</th></tr>
           </thead>
           <tbody>
             <template x-for="e in entries" :key="e.id">
               <tr @click="openEntry(e.id)" style="cursor:pointer">
                 <td><small x-text="fmt(e.ts)"></small></td>
                 <td x-text="e.agent"></td>
+                <td><small x-text="e.kind"></small></td>
                 <td x-text="e.server"></td>
                 <td><code x-text="e.tool"></code> <small x-show="e.replayOf">↻ replay</small></td>
                 <td><span x-html="badge(e.status)"></span></td>
@@ -120,6 +130,7 @@
       <article>
         <header>
           <button aria-label="Close" rel="prev" @click="detail = null; confirmReplay = false"></button>
+          <small x-text="detail.entry.kind"></small>
           <strong x-text="`${detail.entry.server}/${detail.entry.tool}`"></strong>
           <span x-html="badge(detail.entry.status)"></span>
         </header>
@@ -180,7 +191,7 @@
         live: true,
         overview: {},
         entries: [],
-        filters: { q: "", server: "", tool: "", status: "", session: "" },
+        filters: { q: "", kind: "", server: "", tool: "", status: "", session: "" },
         detail: null,
         confirmReplay: false,
         replayAck: false,

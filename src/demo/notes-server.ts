@@ -4,7 +4,7 @@
  *   --kind notes    acme-notes: list/create/search/delete/share notes (in memory)
  *   --kind weather  weather-demo: fake forecasts
  */
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
@@ -16,6 +16,26 @@ export function createNotesServer() {
   ]);
   let next = 3;
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+
+  server.registerResource(
+    "note",
+    new ResourceTemplate("notes://{id}", {
+      list: async () => ({ resources: [...notes.values()].map((n) => ({ uri: `notes://${n.id}`, name: n.title, mimeType: "text/plain" })) }),
+    }),
+    { description: "A single note" },
+    async (uri, { id }) => {
+      const n = notes.get(String(id));
+      if (!n) throw new Error(`No note ${id}`);
+      return { contents: [{ uri: uri.href, mimeType: "text/plain", text: `${n.title}\n\n${n.body}` }] };
+    },
+  );
+  server.registerPrompt(
+    "summarize_notes",
+    { description: "Ask the model to summarise notes on a topic", argsSchema: { topic: z.string() } },
+    ({ topic }) => ({
+      messages: [{ role: "user", content: { type: "text", text: `Summarise my notes about ${topic}:\n${[...notes.values()].map((n) => `- ${n.title}: ${n.body}`).join("\n")}` } }],
+    }),
+  );
 
   server.registerTool("list_notes", { description: "List all notes" }, async () => text(JSON.stringify([...notes.values()])));
   server.registerTool(

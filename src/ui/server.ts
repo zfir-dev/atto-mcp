@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import type { LoadedConfig } from "../config.js";
 import { replayEntry, ReplayError, type ReplayOptions } from "../replay.js";
 import type { AttoStore } from "../store.js";
+import { checkAnchor, readAnchor } from "../anchor.js";
 
 // Works from both src/ui (tests) and dist/ui (built CLI): public/ sits at the package root.
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "public");
@@ -79,6 +80,7 @@ export function createUiServer(opts: UiOptions) {
         const verify = store.verify();
         return send(res, 200, {
           verify,
+          anchor: checkAnchor(store, config.anchorPath ? readAnchor(config.anchorPath) : undefined),
           facets: store.facets(),
           sessions: store.sessions(),
           pendingApprovals: store.pendingApprovals(),
@@ -90,6 +92,7 @@ export function createUiServer(opts: UiOptions) {
       if (req.method === "GET" && path === "/api/entries") {
         const q = url.searchParams;
         const entries = store.list({
+          kind: q.get("kind") || undefined,
           tool: q.get("tool") || undefined,
           server: q.get("server") || undefined,
           status: q.get("status") || undefined,
