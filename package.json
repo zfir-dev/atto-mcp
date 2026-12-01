@@ -1,7 +1,6 @@
 {
   "name": "atto-mcp",
   "version": "0.1.0",
-  "private": true,
   "description": "A security camera with a rewind button for your AI agent: an MCP proxy that logs every tool call in a tamper-evident log, blocks or holds risky calls for approval, and can undo them.",
   "keywords": [
     "mcp",
