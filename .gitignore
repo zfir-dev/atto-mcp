@@ -7,3 +7,5 @@ dist/
 .env.*
 *.anchor.json
 examples/demo-sandbox/
+.mcpb-stage/
+*.mcpb

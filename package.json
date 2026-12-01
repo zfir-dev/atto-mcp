@@ -43,7 +43,9 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "demo": "npm run build && node dist/cli.js seed-demo -c examples/atto.config.json && node dist/cli.js ui -c examples/atto.config.json",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+    "prepublishOnly": "npm run typecheck && npm test && npm run build",
+    "bundle": "node scripts/bundle.mjs",
+    "bundle:check": "node scripts/check-bundle.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
