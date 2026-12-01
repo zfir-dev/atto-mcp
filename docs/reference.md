@@ -298,6 +298,14 @@ npm test          # vitest: chain, anchor, redaction, rules, proxy (tools, resou
 npm run typecheck
 ```
 
+The landing page lives in `site/` with its own `package.json` (SvelteKit, Flowbite Svelte, Tailwind CSS, `adapter-static`). It is not in the root `files` list, so it never ships in the npm package.
+
+```bash
+cd site && npm install
+npm run dev       # http://localhost:5173
+npm run build     # static files in site/build/, ready for any static host
+```
+
 ## Roadmap ideas
 
 - Undo for databases (transaction log / row snapshots) and multi-step undo of a whole session.
