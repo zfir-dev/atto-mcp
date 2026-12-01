@@ -136,7 +136,7 @@ describe("resources and prompts", () => {
   });
 
   it("keeps hashes of old tool entries stable (kind is only hashed when not 'tool')", () => {
-    const base = { id: "x", ts: "t", sessionId: "s", agent: null, server: "a", tool: "b", args: {}, result: null, error: null, status: "ok" as const, durationMs: 1, replayOf: null };
+    const base = { id: "x", ts: "t", sessionId: "s", agent: null, server: "a", tool: "b", args: {}, result: null, error: null, status: "ok" as const, durationMs: 1, replayOf: null, undoOf: null };
     expect(hashEntry("0", { ...base, kind: "tool" })).toBe(hashEntry("0", { ...base, kind: undefined as never }));
     expect(hashEntry("0", { ...base, kind: "prompt" })).not.toBe(hashEntry("0", { ...base, kind: "tool" }));
   });

@@ -39,6 +39,11 @@ export interface ProxyOptions {
   /** Results larger than this many bytes of JSON are stored truncated (default 64 KiB). */
   maxStoredResultBytes?: number;
   onEntry?: (entry: Entry) => void;
+  /**
+   * Called before a tool call reaches the upstream (after rules allowed it).
+   * May return a callback that receives the logged entry (used by the file guard).
+   */
+  beforeTool?: (ctx: { server: string; tool: string; args: Record<string, unknown> }) => ((entry: Entry) => void) | void;
 }
 
 interface Route<T> {
@@ -159,6 +164,7 @@ export function createProxyServer(opts: ProxyOptions) {
     run: () => Promise<T>;
     isError?: (r: T) => boolean;
     applyRules?: boolean;
+    beforeRun?: () => ((entry: Entry) => void) | void;
   }): Promise<T> {
     const sessionId = currentSession();
     const agent = agentName();
@@ -210,12 +216,25 @@ export function createProxyServer(opts: ProxyOptions) {
       }
     }
 
+    let after: ((entry: Entry) => void) | void = undefined;
+    try {
+      after = p.beforeRun?.();
+    } catch (err) {
+      process.stderr.write(`[atto] before-call hook failed: ${(err as Error).message}\n`);
+    }
+    const finish = (entry: Entry) => {
+      try {
+        after?.(entry);
+      } catch (err) {
+        process.stderr.write(`[atto] after-call hook failed: ${(err as Error).message}\n`);
+      }
+    };
     try {
       const result = await p.run();
-      record(p.isError?.(result) ? "error" : "ok", { result });
+      finish(record(p.isError?.(result) ? "error" : "ok", { result }));
       return result;
     } catch (err) {
-      record("error", { error: (err as Error).message ?? String(err) });
+      finish(record("error", { error: (err as Error).message ?? String(err) }));
       throw err;
     }
   }
@@ -246,6 +265,7 @@ export function createProxyServer(opts: ProxyOptions) {
         args,
         run: async () => (await route.upstream.client.callTool({ name: route.item.name, arguments: args })) as CallToolResult,
         isError: (r) => !!r.isError,
+        beforeRun: opts.beforeTool ? () => opts.beforeTool!({ server: route.upstream.name, tool: route.item.name, args }) : undefined,
       });
     } catch (err) {
       if (err instanceof Stopped) return textResult(err.message);

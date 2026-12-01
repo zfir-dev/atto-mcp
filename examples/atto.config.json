@@ -2,24 +2,82 @@
   "db": "./atto-demo.db",
   "toolPrefix": "auto",
   "redact": {
-    "keys": ["token", "password", "secret", "apiKey", "authorization", "cookie", "privateKey"],
+    "keys": [
+      "token",
+      "password",
+      "secret",
+      "apiKey",
+      "authorization",
+      "cookie",
+      "privateKey"
+    ],
     "patterns": true
   },
   "rules": [
-    { "match": "*delete*", "action": "deny", "reason": "deleting is off-limits for agents" },
-    { "match": "share_*", "action": "require-approval" }
+    {
+      "match": "*delete*",
+      "action": "deny",
+      "reason": "deleting is off-limits for agents"
+    },
+    {
+      "match": "share_*",
+      "action": "require-approval"
+    }
   ],
   "approvalTimeoutMs": 120000,
+  "undo": {
+    "inverses": {
+      "create_note": {
+        "tool": "delete_note",
+        "args": {
+          "id": "{{result.structuredContent.id}}"
+        }
+      }
+    },
+    "trustUpstreamHints": true,
+    "fileGuard": {
+      "roots": [
+        "./demo-sandbox/files"
+      ],
+      "tools": [
+        "write_file"
+      ],
+      "pathArgs": [
+        "path"
+      ]
+    }
+  },
   "upstreams": {
     "acme-notes": {
       "type": "stdio",
       "command": "node",
-      "args": ["../dist/demo/notes-server.js", "--kind", "notes"]
+      "args": [
+        "../dist/demo/notes-server.js",
+        "--kind",
+        "notes",
+        "--data",
+        "./demo-sandbox/notes.json"
+      ]
     },
     "weather-demo": {
       "type": "stdio",
       "command": "node",
-      "args": ["../dist/demo/notes-server.js", "--kind", "weather"]
+      "args": [
+        "../dist/demo/notes-server.js",
+        "--kind",
+        "weather"
+      ]
+    },
+    "sandbox-files": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "../dist/demo/notes-server.js",
+        "--kind",
+        "files",
+        "--root",
+        "./demo-sandbox/files"
+      ]
     }
   }
 }

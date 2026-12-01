@@ -6,6 +6,7 @@ import type { LoadedConfig } from "../config.js";
 import { replayEntry, ReplayError, type ReplayOptions } from "../replay.js";
 import type { AttoStore } from "../store.js";
 import { checkAnchor, readAnchor } from "../anchor.js";
+import { planUndo, undoEntry, UndoError } from "../undo.js";
 
 // Works from both src/ui (tests) and dist/ui (built CLI): public/ sits at the package root.
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "public");
@@ -111,7 +112,13 @@ export function createUiServer(opts: UiOptions) {
         if (!entry) return send(res, 404, { error: "Not found" });
         const verify = store.verify();
         const replays = store.replaysOf(entry.id);
-        return send(res, 200, { entry: { ...entry, chain: store.chainStatus(entry, verify) }, replays, verify });
+        return send(res, 200, {
+          entry: { ...entry, chain: store.chainStatus(entry, verify) },
+          replays,
+          verify,
+          undo: planUndo(store, config, entry),
+          undoneBy: store.undoneBy(entry.id)?.id ?? null,
+        });
       }
 
       const replayMatch = path.match(/^\/api\/entries\/([0-9a-f-]{36})\/replay$/);
@@ -124,6 +131,20 @@ export function createUiServer(opts: UiOptions) {
           return send(res, 200, { entry });
         } catch (err) {
           if (err instanceof ReplayError) return send(res, 409, { error: err.message });
+          throw err;
+        }
+      }
+
+      const undoMatch = path.match(/^\/api\/entries\/([0-9a-f-]{36})\/undo$/);
+      if (req.method === "POST" && undoMatch) {
+        if (!guardMutation(req, res, "undo")) return;
+        const body = await readJson(req);
+        if (body.confirm !== true) return send(res, 400, { error: "Undo must be confirmed." });
+        try {
+          const entry = await undoEntry({ store, config, entryId: undoMatch[1], confirm: true, force: body.force === true, connect: opts.connect });
+          return send(res, entry.status === "ok" ? 200 : 502, entry.status === "ok" ? { entry } : { entry, error: entry.error ?? "The undo call failed." });
+        } catch (err) {
+          if (err instanceof UndoError) return send(res, 409, { error: err.message });
           throw err;
         }
       }

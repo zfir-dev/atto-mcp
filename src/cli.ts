@@ -10,6 +10,8 @@ import { attachAnchor, checkAnchor, readAnchor, anchorFromEntry, writeAnchor } f
 import { connectUpstreams } from "./upstreams.js";
 import { startUi } from "./ui/server.js";
 import { startHttpProxy } from "./http.js";
+import { fileGuardHook } from "./guard.js";
+import { planUndo, undoEntry, UndoError } from "./undo.js";
 import { VERSION } from "./version.js";
 
 const err = (msg: string) => process.stderr.write(msg + "\n");
@@ -19,7 +21,7 @@ function formatEntry(e: Entry): string {
   const status = e.status.toUpperCase().padEnd(8);
   const args = JSON.stringify(e.args);
   const shortArgs = args.length > 80 ? args.slice(0, 77) + "..." : args;
-  return `${time}  ${status} ${e.server}/${e.tool} ${shortArgs}  ${e.durationMs}ms  ${e.id}${e.replayOf ? `  (replay of ${e.replayOf})` : ""}`;
+  return `${time}  ${status} ${e.server}/${e.tool} ${shortArgs}  ${e.durationMs}ms  ${e.id}${e.replayOf ? `  (replay of ${e.replayOf})` : ""}${e.undoOf ? `  (undo of ${e.undoOf})` : ""}`;
 }
 
 const program = new Command()
@@ -66,6 +68,7 @@ program
       maxStoredResultBytes: config.maxStoredResultBytes,
       agent: config.agent,
       approvalTimeoutMs: config.approvalTimeoutMs,
+      beforeTool: fileGuardHook(config.undo.fileGuard, config.baseDir, store),
     };
     let closeHttp: (() => Promise<void>) | undefined;
     if (o.http) {
@@ -149,6 +152,48 @@ program
       if (entry.status !== "ok") process.exitCode = 1;
     } catch (e) {
       if (e instanceof ReplayError) {
+        err(e.message);
+        process.exitCode = 2;
+      } else throw e;
+    }
+    await anchor.flush();
+  });
+
+program
+  .command("undo <entryId>")
+  .description("undo a recorded tool call (inverse tool or file snapshot); without --yes only shows the plan")
+  .option("-y, --yes", "confirm that you want to run the undo")
+  .option("--force", "file undo: overwrite even if the file changed after the call")
+  .action(async (entryId: string, o: { yes?: boolean; force?: boolean }) => {
+    const { config, store, anchor } = open();
+    const original = store.get(entryId);
+    if (!original) {
+      err(`No entry with id ${entryId}`);
+      process.exitCode = 2;
+      return;
+    }
+    const plan = planUndo(store, config, original);
+    if (!plan.ok) {
+      err(`Cannot undo ${original.server}/${original.tool}: ${plan.reason}${plan.undoneBy ? ` (undo entry ${plan.undoneBy})` : ""}`);
+      process.exitCode = 2;
+      return;
+    }
+    const p = plan.plan;
+    err(
+      p.type === "snapshot"
+        ? `Undo plan: ${p.action === "restore" ? "restore the previous content of" : "delete the file created at"} ${p.path}`
+        : `Undo plan (${p.source}): call ${p.server}/${p.tool} ${JSON.stringify(p.args)}`,
+    );
+    if (!o.yes) {
+      err("Run again with --yes to do it.");
+      return;
+    }
+    try {
+      const entry = await undoEntry({ store, config, entryId, confirm: true, force: o.force });
+      console.log(formatEntry(entry));
+      if (entry.status !== "ok") process.exitCode = 1;
+    } catch (e) {
+      if (e instanceof UndoError) {
         err(e.message);
         process.exitCode = 2;
       } else throw e;

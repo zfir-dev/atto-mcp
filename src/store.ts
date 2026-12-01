@@ -21,6 +21,8 @@ export interface NewEntry {
   status: EntryStatus;
   durationMs: number;
   replayOf?: string | null;
+  /** Set on entries that undo another entry. */
+  undoOf?: string | null;
   /** Optional override, mostly for tests and seeding. */
   ts?: string;
 }
@@ -41,8 +43,22 @@ export interface Entry {
   status: EntryStatus;
   durationMs: number;
   replayOf: string | null;
+  undoOf: string | null;
   prevHash: string;
   hash: string;
+}
+
+/** File content captured by the filesystem guard before a tool changed it. */
+export interface Snapshot {
+  entryId: string;
+  path: string;
+  existed: boolean;
+  content: Buffer | null;
+  mode: number | null;
+  beforeSha256: string | null;
+  /** Hash of the file right after the call (null = file did not exist). */
+  afterSha256: string | null;
+  createdAt: string;
 }
 
 export interface EntryFilter {
@@ -114,6 +130,7 @@ export function hashEntry(prevHash: string, content: HashedContent): string {
   // Optional fields are only hashed when set, so entries written before they existed still verify.
   const optional: Record<string, unknown> = {};
   if (content.kind && content.kind !== "tool") optional.kind = content.kind;
+  if (content.undoOf) optional.undoOf = content.undoOf;
   const body = canonicalJson({
     ...optional,
     id: content.id,
@@ -147,6 +164,7 @@ interface EntryRow {
   status: EntryStatus;
   duration_ms: number;
   replay_of: string | null;
+  undo_of: string | null;
   prev_hash: string;
   hash: string;
 }
@@ -169,6 +187,7 @@ function rowToEntry(r: EntryRow): Entry {
     status: r.status,
     durationMs: r.duration_ms,
     replayOf: r.replay_of,
+    undoOf: r.undo_of ?? null,
     prevHash: r.prev_hash,
     hash: r.hash,
   };
@@ -213,6 +232,21 @@ export class AttoStore {
     `);
     const columns = (this.db.prepare("PRAGMA table_info(entries)").all() as Array<{ name: string }>).map((c) => c.name);
     if (!columns.includes("kind")) this.db.exec("ALTER TABLE entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'tool'");
+    if (!columns.includes("undo_of")) this.db.exec("ALTER TABLE entries ADD COLUMN undo_of TEXT");
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS entries_undo_of ON entries(undo_of);
+      CREATE TABLE IF NOT EXISTS undo_claims (entry_id TEXT PRIMARY KEY, claimed_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS snapshots (
+        entry_id TEXT PRIMARY KEY,
+        path TEXT NOT NULL,
+        existed INTEGER NOT NULL,
+        content BLOB,
+        mode INTEGER,
+        before_sha256 TEXT,
+        after_sha256 TEXT,
+        created_at TEXT NOT NULL
+      );
+    `);
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS entries_tool ON entries(tool);
       CREATE INDEX IF NOT EXISTS entries_server ON entries(server);
@@ -268,6 +302,7 @@ export class AttoStore {
       status: input.status,
       durationMs: Math.max(0, Math.round(input.durationMs)),
       replayOf: input.replayOf ?? null,
+      undoOf: input.undoOf ?? null,
     };
     // Round-trip through JSON so the hash matches what we read back later.
     content.args = JSON.parse(JSON.stringify(content.args ?? null));
@@ -282,8 +317,8 @@ export class AttoStore {
       const hash = hashEntry(prevHash, content);
       const info = this.db
         .prepare(
-          `INSERT INTO entries (id, ts, kind, session_id, agent, server, tool, args, result, error, status, duration_ms, replay_of, prev_hash, hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO entries (id, ts, kind, session_id, agent, server, tool, args, result, error, status, duration_ms, replay_of, undo_of, prev_hash, hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           content.id,
@@ -299,6 +334,7 @@ export class AttoStore {
           content.status,
           content.durationMs,
           content.replayOf,
+          content.undoOf,
           prevHash,
           hash,
         );
@@ -354,6 +390,49 @@ export class AttoStore {
   replaysOf(id: string): Entry[] {
     const rows = this.db.prepare("SELECT * FROM entries WHERE replay_of = ? ORDER BY seq DESC").all(id) as unknown as EntryRow[];
     return rows.map(rowToEntry);
+  }
+
+  /** The successful undo of an entry, if any. */
+  undoneBy(id: string): Entry | undefined {
+    const row = this.db.prepare("SELECT * FROM entries WHERE undo_of = ? AND status = 'ok' ORDER BY seq LIMIT 1").get(id) as EntryRow | undefined;
+    return row ? rowToEntry(row) : undefined;
+  }
+
+  /** Reserves an entry for undoing; false if it is already undone or being undone. */
+  claimUndo(id: string): boolean {
+    try {
+      this.db.prepare("INSERT INTO undo_claims (entry_id, claimed_at) VALUES (?, ?)").run(id, new Date().toISOString());
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  releaseUndo(id: string): void {
+    this.db.prepare("DELETE FROM undo_claims WHERE entry_id = ?").run(id);
+  }
+
+  saveSnapshot(s: Omit<Snapshot, "createdAt">): void {
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO snapshots (entry_id, path, existed, content, mode, before_sha256, after_sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(s.entryId, s.path, s.existed ? 1 : 0, s.content, s.mode, s.beforeSha256, s.afterSha256, new Date().toISOString());
+  }
+
+  getSnapshot(entryId: string): Snapshot | undefined {
+    const r = this.db.prepare("SELECT * FROM snapshots WHERE entry_id = ?").get(entryId) as Record<string, unknown> | undefined;
+    if (!r) return undefined;
+    return {
+      entryId: String(r.entry_id),
+      path: String(r.path),
+      existed: Number(r.existed) === 1,
+      content: r.content == null ? null : Buffer.from(r.content as Uint8Array),
+      mode: r.mode == null ? null : Number(r.mode),
+      beforeSha256: (r.before_sha256 as string | null) ?? null,
+      afterSha256: (r.after_sha256 as string | null) ?? null,
+      createdAt: String(r.created_at),
+    };
   }
 
   latest(n: number): Entry[] {
