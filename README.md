@@ -73,6 +73,8 @@ node dist/cli.js -c examples/atto.config.json seed-demo   # records some sample 
 node dist/cli.js -c examples/atto.config.json ui          # open http://127.0.0.1:4545
 ```
 
+To point an agent at a ready-made demo without writing a config, use `atto-mcp proxy --demo`. It proxies a made-up notes server (deleting is denied, sharing needs approval) and keeps its config, notes and log in `~/.atto-mcp/demo` (or `$ATTO_DEMO_DIR`). Open the dashboard on that log with `atto-mcp ui -c ~/.atto-mcp/demo/atto.config.json`.
+
 ## A simple config
 
 `atto.config.json`:
