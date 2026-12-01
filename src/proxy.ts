@@ -39,6 +39,11 @@ export interface ProxyOptions {
   /** Results larger than this many bytes of JSON are stored truncated (default 64 KiB). */
   maxStoredResultBytes?: number;
   onEntry?: (entry: Entry) => void;
+  /**
+   * Called before a tool call reaches the upstream (after rules allowed it).
+   * May return a callback that receives the logged entry (used by the file guard).
+   */
+  beforeTool?: (ctx: { server: string; tool: string; args: Record<string, unknown> }) => ((entry: Entry) => void) | void;
 }
 
 interface Route<T> {
@@ -84,7 +89,7 @@ export function createProxyServer(opts: ProxyOptions) {
   const capabilities: ServerCapabilities = { tools: {} };
   if (withResources.length) capabilities.resources = {};
   if (withPrompts.length) capabilities.prompts = {};
-  const server = new Server({ name: "atto", version: VERSION }, { capabilities });
+  const server = new Server({ name: "atto-mcp", version: VERSION }, { capabilities });
 
   let toolRoutes = new Map<string, Route<Tool>>();
   let promptRoutes = new Map<string, Route<Prompt>>();
@@ -111,7 +116,7 @@ export function createProxyServer(opts: ProxyOptions) {
       for (const tool of tools) {
         const name = exposedName(upstream, tool.name);
         if (next.has(name)) {
-          process.stderr.write(`[atto] duplicate tool name "${name}" from "${upstream.name}" ignored; set "toolPrefix": "always"\n`);
+          process.stderr.write(`[atto-mcp] duplicate tool name "${name}" from "${upstream.name}" ignored; set "toolPrefix": "always"\n`);
           continue;
         }
         next.set(name, { upstream, item: tool });
@@ -159,6 +164,7 @@ export function createProxyServer(opts: ProxyOptions) {
     run: () => Promise<T>;
     isError?: (r: T) => boolean;
     applyRules?: boolean;
+    beforeRun?: () => ((entry: Entry) => void) | void;
   }): Promise<T> {
     const sessionId = currentSession();
     const agent = agentName();
@@ -190,7 +196,7 @@ export function createProxyServer(opts: ProxyOptions) {
       }
       if (decision.action === "require-approval") {
         const approval = opts.store.createApproval({ sessionId, agent, server: p.server, tool: p.target, args: safeArgs });
-        process.stderr.write(`[atto] ${p.target} is waiting for approval in the dashboard (id ${approval.id})\n`);
+        process.stderr.write(`[atto-mcp] ${p.target} is waiting for approval in the dashboard (id ${approval.id})\n`);
         const deadline = Date.now() + approvalTimeoutMs;
         let outcome = opts.store.getApproval(approval.id)?.decision ?? null;
         while (!outcome && Date.now() < deadline) {
@@ -199,7 +205,7 @@ export function createProxyServer(opts: ProxyOptions) {
         }
         if (!outcome) {
           // Close the request so a late click in the dashboard has no effect.
-          opts.store.decideApproval(approval.id, "rejected");
+          opts.store.decideApproval(approval.id, "rejected", "timeout");
           record("timeout", { error: `No approval within ${Math.round(approvalTimeoutMs / 1000)}s` });
           throw new Stopped(`Atto: ${p.target} needs approval and nobody approved it in time.`);
         }
@@ -210,12 +216,25 @@ export function createProxyServer(opts: ProxyOptions) {
       }
     }
 
+    let after: ((entry: Entry) => void) | void = undefined;
+    try {
+      after = p.beforeRun?.();
+    } catch (err) {
+      process.stderr.write(`[atto-mcp] before-call hook failed: ${(err as Error).message}\n`);
+    }
+    const finish = (entry: Entry) => {
+      try {
+        after?.(entry);
+      } catch (err) {
+        process.stderr.write(`[atto-mcp] after-call hook failed: ${(err as Error).message}\n`);
+      }
+    };
     try {
       const result = await p.run();
-      record(p.isError?.(result) ? "error" : "ok", { result });
+      finish(record(p.isError?.(result) ? "error" : "ok", { result }));
       return result;
     } catch (err) {
-      record("error", { error: (err as Error).message ?? String(err) });
+      finish(record("error", { error: (err as Error).message ?? String(err) }));
       throw err;
     }
   }
@@ -246,6 +265,7 @@ export function createProxyServer(opts: ProxyOptions) {
         args,
         run: async () => (await route.upstream.client.callTool({ name: route.item.name, arguments: args })) as CallToolResult,
         isError: (r) => !!r.isError,
+        beforeRun: opts.beforeTool ? () => opts.beforeTool!({ server: route.upstream.name, tool: route.item.name, args }) : undefined,
       });
     } catch (err) {
       if (err instanceof Stopped) return textResult(err.message);

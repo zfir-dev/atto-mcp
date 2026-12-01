@@ -27,6 +27,20 @@ describe("dashboard server", () => {
     expect(detail.entry.tool).toBe("get_balance");
   });
 
+  it("reports why an entry cannot be undone and refuses undo without confirmation", async () => {
+    const { url, entry } = await start();
+    const detail = await (await fetch(url + `api/entries/${entry.id}`)).json();
+    expect(detail.undo).toMatchObject({ ok: false, reason: expect.stringMatching(/No inverse/) });
+    const noHeader = await fetch(url + `api/entries/${entry.id}/undo`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"confirm":true}' });
+    expect(noHeader.status).toBe(403);
+    const refused = await fetch(url + `api/entries/${entry.id}/undo`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-atto-confirm": "undo" },
+      body: '{"confirm":true}',
+    });
+    expect(refused.status).toBe(409);
+  });
+
   it("refuses replay without the confirmation header", async () => {
     const { url, entry } = await start();
     const res = await fetch(url + `api/entries/${entry.id}/replay`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"confirm":true}' });

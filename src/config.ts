@@ -46,6 +46,69 @@ const AnchorSchema = z
   })
   .prefault({});
 
+const InverseSchema = z.object({
+  /** Tool that reverses the call, on the same upstream unless `server` is set. */
+  tool: z.string().min(1),
+  server: z.string().optional(),
+  /** Arguments; strings may use {{args.x}} / {{result.y}} templates (see src/template.ts). */
+  args: z.record(z.string(), z.unknown()).default({}),
+});
+
+const FileGuardSchema = z.object({
+  /** Only files inside these directories are snapshotted or restored (relative to the config file). */
+  roots: z.array(z.string()).min(1),
+  /** Tool-name globs that write files. */
+  tools: z.array(z.string()).default(["write_file", "edit_file", "create_file"]),
+  /** Argument names that hold the file path (first match wins). */
+  pathArgs: z.array(z.string()).default(["path", "file_path", "filePath", "filename"]),
+  /** Optional glob on the upstream name. */
+  server: z.string().optional(),
+  /** Files bigger than this are not snapshotted (and so cannot be undone). */
+  maxBytes: z.number().int().positive().default(1024 * 1024),
+});
+
+const UndoSchema = z
+  .object({
+    /** Keyed by "tool" or "server:tool". */
+    inverses: z.record(z.string(), InverseSchema).default({}),
+    /** Accept undo hints that upstreams put in result._meta["atto/undo"] = { tool, arguments }. */
+    trustUpstreamHints: z.boolean().default(true),
+    fileGuard: FileGuardSchema.optional(),
+  })
+  .prefault({});
+
+export const ALERT_EVENTS = ["blocked", "approval_pending", "approval_resolved", "undo", "risky"] as const;
+
+const AlertSchema = z
+  .object({
+    /** Label used in the delivery log (default "<format>-<n>"). */
+    name: z.string().optional(),
+    /** Webhook URL (not used for email). Use ${VAR} so the secret URL stays out of the file. */
+    url: z.string().min(1).optional(),
+    format: z.enum(["slack", "discord", "ntfy", "json", "email"]),
+    events: z.array(z.enum(ALERT_EVENTS)).min(1),
+    /** Tool-name globs that count as "risky" (default: *delete*, *drop*, *remove*, *destroy*, *truncate*). */
+    risky: z.array(z.string()).optional(),
+    /** Optional glob on the upstream name. */
+    server: z.string().optional(),
+    /** Extra request headers; values may use ${VAR}. */
+    headers: z.record(z.string(), z.string()).optional(),
+    /** email: sender address, e.g. "Atto <atto@example.com>". */
+    from: z.string().optional(),
+    /** email: one or more recipients. */
+    to: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
+    /** email: environment variable holding smtp(s)://user:pass@host:port (default ATTO_SMTP_URL). */
+    smtpUrlEnv: z.string().default("ATTO_SMTP_URL"),
+  })
+  .superRefine((a, ctx) => {
+    if (a.format === "email") {
+      if (!a.from) ctx.addIssue({ code: "custom", path: ["from"], message: "email alerts need a from address" });
+      if (!a.to) ctx.addIssue({ code: "custom", path: ["to"], message: "email alerts need at least one to address" });
+    } else if (!a.url) {
+      ctx.addIssue({ code: "custom", path: ["url"], message: `${a.format} alerts need a url` });
+    }
+  });
+
 export const ConfigSchema = z.object({
   /** SQLite file, relative to the config file. */
   db: z.string().default("./atto.db"),
@@ -65,6 +128,12 @@ export const ConfigSchema = z.object({
   anchor: AnchorSchema,
   /** Also record resources/list, resources/templates/list and prompts/list calls. */
   logLists: z.boolean().default(true),
+  undo: UndoSchema,
+  alerts: z.array(AlertSchema).default([]),
+  /** Where people reach the dashboard (used in approve/reject links). Use your tunnel URL for phone use. */
+  publicUrl: z.string().url().default("http://127.0.0.1:4545"),
+  /** Environment variable holding the secret that signs approve/reject links (32+ characters). */
+  alertSecretEnv: z.string().default("ATTO_ALERT_SECRET"),
   /** Results bigger than this (as JSON) are stored truncated, with their size. */
   maxStoredResultBytes: z.number().int().positive().default(64 * 1024),
   upstreams: z.record(z.string().regex(/^[A-Za-z0-9_-]+$/, "upstream names may only use letters, digits, - and _"), UpstreamSchema),
@@ -72,6 +141,10 @@ export const ConfigSchema = z.object({
 
 export type AttoConfig = z.infer<typeof ConfigSchema>;
 export type UpstreamConfig = z.infer<typeof UpstreamSchema>;
+export type FileGuardConfig = z.infer<typeof FileGuardSchema>;
+export type InverseConfig = z.infer<typeof InverseSchema>;
+export type AlertConfig = z.infer<typeof AlertSchema>;
+export type AlertEventName = (typeof ALERT_EVENTS)[number];
 
 export interface LoadedConfig extends AttoConfig {
   /** Absolute path of the config file. */
