@@ -170,7 +170,7 @@ export function attachAlerts(store: AttoStore, config: LoadedConfig, opts: Alert
   const inflight = new Set<Promise<DeliveryResult>>();
   const secret = linkSecret(config.alertSecretEnv);
   if (alerts.some((a) => a.events.includes("approval_pending")) && !secret) {
-    process.stderr.write(`[atto] alerts: $${config.alertSecretEnv} is not set (32+ characters), so approval alerts will not carry approve/reject links\n`);
+    process.stderr.write(`[atto-mcp] alerts: $${config.alertSecretEnv} is not set (32+ characters), so approval alerts will not carry approve/reject links\n`);
   }
 
   /** Strip anything secret-looking, including the webhook URL or SMTP credentials, from error text. */
@@ -210,7 +210,7 @@ export function attachAlerts(store: AttoStore, config: LoadedConfig, opts: Alert
     } catch {
       // store may already be closed during shutdown
     }
-    if (!result.ok) process.stderr.write(`[atto] alert "${alert.name}" (${raw.event}) failed after ${attempts} attempt(s): ${error}\n`);
+    if (!result.ok) process.stderr.write(`[atto-mcp] alert "${alert.name}" (${raw.event}) failed after ${attempts} attempt(s): ${error}\n`);
     return result;
   }
 

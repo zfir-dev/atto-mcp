@@ -26,7 +26,7 @@ function formatEntry(e: Entry): string {
 }
 
 const program = new Command()
-  .name("atto")
+  .name("atto-mcp")
   .description("Action log for AI agents. See everything your AI agent did, and undo the bad part.")
   .version(VERSION)
   .option("-c, --config <path>", "path to atto.config.json (or set ATTO_CONFIG)", defaultConfigPath());
@@ -56,12 +56,12 @@ program
     if (o.http) {
       token = process.env[o.tokenEnv];
       if (!token || token.length < 16) {
-        err(`[atto] --http needs a bearer token of at least 16 characters in $${o.tokenEnv} (e.g. export ${o.tokenEnv}=$(openssl rand -hex 32)).`);
+        err(`[atto-mcp] --http needs a bearer token of at least 16 characters in $${o.tokenEnv} (e.g. export ${o.tokenEnv}=$(openssl rand -hex 32)).`);
         process.exit(1);
       }
     }
     const upstreams = await connectUpstreams(config);
-    if (!upstreams.length) err("[atto] warning: no upstreams connected; the agent will see no tools");
+    if (!upstreams.length) err("[atto-mcp] warning: no upstreams connected; the agent will see no tools");
     const common = {
       upstreams,
       store,
@@ -78,12 +78,12 @@ program
     if (o.http) {
       const http = await startHttpProxy({ ...common, token: token!, host: o.host, port: Number(o.port), allowedHosts: o.allowHost });
       closeHttp = http.close;
-      if (o.host === "0.0.0.0") err("[atto] warning: listening on all interfaces; prefer 127.0.0.1 behind a tunnel");
-      err(`[atto] HTTP proxy on ${http.url} (bearer token from $${o.tokenEnv}); upstreams: ${upstreams.map((u) => u.name).join(", ") || "none"}; log ${config.dbPath}`);
+      if (o.host === "0.0.0.0") err("[atto-mcp] warning: listening on all interfaces; prefer 127.0.0.1 behind a tunnel");
+      err(`[atto-mcp] HTTP proxy on ${http.url} (bearer token from $${o.tokenEnv}); upstreams: ${upstreams.map((u) => u.name).join(", ") || "none"}; log ${config.dbPath}`);
     } else {
       const { server, sessionId } = createProxyServer({ ...common, sessionId: o.session });
       await server.connect(new StdioServerTransport());
-      err(`[atto] proxy ready: ${upstreams.map((u) => u.name).join(", ") || "no upstreams"}; session ${sessionId}; log ${config.dbPath}`);
+      err(`[atto-mcp] proxy ready: ${upstreams.map((u) => u.name).join(", ") || "no upstreams"}; session ${sessionId}; log ${config.dbPath}`);
       process.stdin.on("close", () => void shutdown());
     }
     const shutdown = async () => {
@@ -106,7 +106,7 @@ program
   .action(async (o: { port: string; host: string; allowHost?: string[] }) => {
     const { config, store } = open();
     const ui = await startUi({ store, config, host: o.host, port: Number(o.port), allowedHosts: o.allowHost });
-    err(`[atto] dashboard on ${ui.url}  (log ${config.dbPath})`);
+    err(`[atto-mcp] dashboard on ${ui.url}  (log ${config.dbPath})`);
   });
 
 program
@@ -272,6 +272,6 @@ program
   });
 
 program.parseAsync().catch((e) => {
-  err(`atto: ${(e as Error).message}`);
+  err(`atto-mcp: ${(e as Error).message}`);
   process.exit(1);
 });

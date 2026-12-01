@@ -67,7 +67,7 @@ export class FileGuard {
     if (!raw) return undefined;
     const path = this.resolveInside(raw);
     if (!path) {
-      process.stderr.write(`[atto] file guard: ${raw} is outside the configured roots; not snapshotted\n`);
+      process.stderr.write(`[atto-mcp] file guard: ${raw} is outside the configured roots; not snapshotted\n`);
       return undefined;
     }
     let existed = false;
@@ -77,7 +77,7 @@ export class FileGuard {
       const st = lstatSync(path);
       if (!st.isFile()) return undefined;
       if (st.size > this.cfg.maxBytes) {
-        process.stderr.write(`[atto] file guard: ${raw} is larger than maxBytes; not snapshotted\n`);
+        process.stderr.write(`[atto-mcp] file guard: ${raw} is larger than maxBytes; not snapshotted\n`);
         return undefined;
       }
       existed = true;

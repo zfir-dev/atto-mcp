@@ -64,7 +64,7 @@ export function startHttpProxy(opts: HttpProxyOptions): Promise<{ url: string; s
       const auth = req.headers.authorization ?? "";
       const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
       if (!given || !tokenMatches(given, opts.token)) {
-        return jsonError(res, 401, "Missing or invalid bearer token", { "www-authenticate": 'Bearer realm="atto"' });
+        return jsonError(res, 401, "Missing or invalid bearer token", { "www-authenticate": 'Bearer realm="atto-mcp"' });
       }
 
       const sessionHeader = req.headers["mcp-session-id"];
@@ -90,7 +90,7 @@ export function startHttpProxy(opts: HttpProxyOptions): Promise<{ url: string; s
       }
       await transport.handleRequest(req, res, body);
     } catch (err) {
-      process.stderr.write(`[atto http] ${(err as Error).message}\n`);
+      process.stderr.write(`[atto-mcp http] ${(err as Error).message}\n`);
       if (!res.headersSent) jsonError(res, 400, "Bad request");
     }
   });

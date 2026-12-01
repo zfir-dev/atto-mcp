@@ -53,7 +53,7 @@ function page(res: ServerResponse, status: number, title: string, body: string) 
     "content-security-policy": "default-src 'none'; style-src https://cdn.jsdelivr.net; form-action 'self'; frame-ancestors 'none'",
   });
   res.end(`<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} · Atto</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css"></head>
+<title>${esc(title)} · Atto (atto-mcp)</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css"></head>
 <body><main class="container"><article><header><strong>Atto</strong></header><h3>${esc(title)}</h3>${body}</article></main></body></html>`);
 }
 
@@ -230,7 +230,7 @@ export function createUiServer(opts: UiOptions) {
 
       send(res, 404, { error: "Not found" });
     } catch (err) {
-      process.stderr.write(`[atto ui] ${(err as Error).stack ?? err}\n`);
+      process.stderr.write(`[atto-mcp ui] ${(err as Error).stack ?? err}\n`);
       send(res, 500, { error: "Internal error" });
     }
   });
