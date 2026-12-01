@@ -3,7 +3,7 @@
   "manifest_version": "0.3",
   "name": "atto-mcp",
   "display_name": "Atto",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Audit log, approvals and undo for AI agents: an MCP proxy that records every tool call.",
   "long_description": "Atto sits between your agent and its MCP servers. Every tool call goes into a tamper-evident, hash-chained log. Rules can deny a tool or hold it until you approve it, secrets are redacted before they are stored, and many actions can be undone or replayed from the dashboard (`atto-mcp ui`).\n\nPick your own `atto.config.json` to proxy your real servers. Leave it empty to try the built-in demo: a made-up notes server where deleting is denied and sharing needs approval. Demo state lives in `~/.atto-mcp/demo`.",
   "author": {

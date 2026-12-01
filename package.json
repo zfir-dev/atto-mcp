@@ -1,6 +1,6 @@
 {
   "name": "atto-mcp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "mcpName": "io.github.zfir-dev/atto-mcp",
   "description": "A security camera with a rewind button for your AI agent: an MCP proxy that logs every tool call in a tamper-evident log, blocks or holds risky calls for approval, and can undo them.",
   "keywords": [
