@@ -9,7 +9,7 @@ const file = (f: string) => new URL(`../${f}`, import.meta.url);
 const manifest = JSON.parse(readFileSync(file("mcpb/manifest.json"), "utf8"));
 const pkg = JSON.parse(readFileSync(file("package.json"), "utf8"));
 
-describe("MCPB manifest (Smithery bundle)", () => {
+describe("MCPB manifest (Claude Desktop bundle)", () => {
   it("matches the package name, version and licence", () => {
     expect(manifest.manifest_version).toBe("0.3");
     expect(manifest.name).toBe(pkg.name);
