@@ -1,0 +1,53 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.zfir-dev/atto-mcp",
+  "title": "Atto",
+  "description": "Audit log, approvals and undo for AI agents: an MCP proxy that records every tool call.",
+  "websiteUrl": "https://atto-mcp.zfir.dev",
+  "repository": {
+    "url": "https://github.com/zfir-dev/atto-mcp",
+    "source": "github"
+  },
+  "version": "0.1.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "atto-mcp",
+      "version": "0.1.2",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "proxy",
+          "description": "Run Atto as an MCP proxy on stdio."
+        },
+        {
+          "type": "named",
+          "name": "--config",
+          "description": "Path to your atto.config.json (lists the upstream MCP servers, rules and undo settings). Create one with: npx -y atto-mcp init",
+          "format": "filepath",
+          "isRequired": true,
+          "placeholder": "/path/to/atto.config.json"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "ATTO_ALERT_SECRET",
+          "description": "Optional. Secret (32+ characters) that signs the Approve/Reject links in alerts. Without it, alerts carry no links.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "ATTO_SMTP_URL",
+          "description": "Optional. smtp(s)://user:pass@host:port for email alerts sent through your own mail account.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
