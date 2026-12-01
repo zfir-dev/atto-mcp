@@ -31,11 +31,11 @@ Check it's live:
 curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.zfir-dev/atto-mcp"
 ```
 
-## 3. Smithery (MCPB bundle)
+## 3. Claude Desktop bundle (MCPB)
 
-Smithery lists local stdio servers as an [MCPB](https://github.com/modelcontextprotocol/mcpb) bundle (`smithery.yaml` is no longer used). The bundle carries its own `dist` and runtime `node_modules`, so it does not depend on what is on npm.
+`atto-mcp.mcpb` is an [MCPB](https://github.com/modelcontextprotocol/mcpb) bundle: Claude Desktop (and other MCPB clients) install it in one click, with no Node.js setup or JSON editing. It carries its own `dist` and runtime `node_modules`, so it does not depend on what is on npm. Users download it from the [GitHub releases](https://github.com/zfir-dev/atto-mcp/releases) page.
 
-`mcpb/manifest.json` runs `mcpb/server/index.js`, which starts `atto-mcp proxy` with the config file the user picks. The config is optional: left empty, it runs `atto-mcp proxy --demo` (a made-up notes server, state in `~/.atto-mcp/demo`), so Smithery and a fresh install see tools straight away.
+`mcpb/manifest.json` runs `mcpb/server/index.js`, which starts `atto-mcp proxy` with the config file the user picks. The config is optional: left empty, it runs `atto-mcp proxy --demo` (a made-up notes server, state in `~/.atto-mcp/demo`), so a fresh install sees tools straight away.
 
 Build and check it from a clean checkout of `main`:
 
@@ -45,14 +45,7 @@ npm run bundle         # build, stage, mcpb validate, mcpb pack -> ./atto-mcp.mc
 npm run bundle:check   # unpack into a temp dir, start it with no settings, print tools/list
 ```
 
-Publish (needs a Smithery account; the server name is `zfir-dev/atto-mcp`):
-
-```bash
-npx -y @smithery/cli@latest auth login
-npx -y @smithery/cli@latest mcp publish ./atto-mcp.mcpb -n zfir-dev/atto-mcp
-```
-
-Then finish the publishing flow on smithery.ai (server page, description, icon). For a new release, bump the version (step 1), rebuild the bundle and publish it again with the same command.
+To try it locally, open `atto-mcp.mcpb` with Claude Desktop (or drag it onto *Settings → Extensions*). For a new release, bump the version (step 1), rebuild the bundle and attach it to the GitHub release.
 
 ## 4. Other directories
 

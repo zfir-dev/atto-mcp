@@ -75,6 +75,10 @@ node dist/cli.js -c examples/atto.config.json ui          # open http://127.0.0.
 
 To point an agent at a ready-made demo without writing a config, use `atto-mcp proxy --demo`. It proxies a made-up notes server (deleting is denied, sharing needs approval) and keeps its config, notes and log in `~/.atto-mcp/demo` (or `$ATTO_DEMO_DIR`). Open the dashboard on that log with `atto-mcp ui -c ~/.atto-mcp/demo/atto.config.json`.
 
+### Or install it in Claude Desktop in one click
+
+Each [GitHub release](https://github.com/zfir-dev/atto-mcp/releases/latest) has an `atto-mcp-<version>.mcpb` bundle. Download it and open it with Claude Desktop (or drag it onto *Settings → Extensions*). It brings its own copy of Atto, so you don't need `npx`. Pick your `atto.config.json` when Claude asks, or leave it empty to start with the demo above.
+
 ## A simple config
 
 `atto.config.json`:

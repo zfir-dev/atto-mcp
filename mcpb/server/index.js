@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Entry point of the MCPB bundle (Smithery, Claude Desktop and other MCPB clients).
+// Entry point of the MCPB bundle (Claude Desktop and other MCPB clients).
 // Runs `atto-mcp proxy` on the config the user picked, or `atto-mcp proxy --demo` when none was picked.
 import { fileURLToPath } from "node:url";
 
