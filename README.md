@@ -79,6 +79,19 @@ To point an agent at a ready-made demo without writing a config, use `atto-mcp p
 
 Each [GitHub release](https://github.com/zfir-dev/atto-mcp/releases/latest) has an `atto-mcp-<version>.mcpb` bundle. Download it and open it with Claude Desktop (or drag it onto *Settings → Extensions*). It brings its own copy of Atto, so you don't need `npx`. Pick your `atto.config.json` when Claude asks, or leave it empty to start with the demo above.
 
+### Or run it with Docker
+
+The repo has a `Dockerfile` that runs Atto over stdio as a non-root user. With no arguments it proxies `/config/atto.config.json` if you mount one, and otherwise starts the demo above (state in `/data/demo`):
+
+```bash
+docker build -t atto-mcp https://github.com/zfir-dev/atto-mcp.git
+docker run -i --rm atto-mcp                                   # demo
+docker run -i --rm -v "$PWD":/config atto-mcp                 # your ./atto.config.json
+docker run --rm -v "$PWD":/config atto-mcp verify             # any other command
+```
+
+Relative paths in the config (like `db`) resolve next to it, so the mounted folder must be writable by uid 1000. Upstreams run inside the container, so use `http` upstreams or commands the image has (`node`, `npx`).
+
 ## A simple config
 
 `atto.config.json`:
