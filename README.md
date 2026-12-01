@@ -212,6 +212,10 @@ Every entry is linked to the one before it with a fingerprint (a hash), so chang
 - `npm test` runs the test suite.
 - [site/](site/): the landing page (SvelteKit + Flowbite Svelte, static build). It isn't part of the npm package.
 
+## Security
+
+Found a vulnerability? Please report it privately. See [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
