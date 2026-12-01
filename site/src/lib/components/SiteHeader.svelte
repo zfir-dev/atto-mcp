@@ -7,6 +7,7 @@
 	const links = [
 		{ href: '#features', label: 'What it does' },
 		{ href: '#how-it-works', label: 'How it works' },
+		{ href: '#screenshots', label: 'Screenshots' },
 		{ href: '#quick-start', label: 'Quick start' },
 		{ href: '#faq', label: 'FAQ' }
 	];

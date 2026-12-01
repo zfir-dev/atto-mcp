@@ -12,7 +12,7 @@
 	];
 </script>
 
-<section id="faq" class="scroll-mt-20 bg-white dark:bg-gray-900">
+<section id="faq" class="scroll-mt-20 bg-gray-50 dark:bg-gray-800/50">
 	<div class="mx-auto max-w-3xl px-4 py-16 sm:py-20">
 		<h2 class="mb-10 text-center text-3xl font-bold tracking-tight text-gray-900 dark:text-white">Questions</h2>
 		<Accordion>

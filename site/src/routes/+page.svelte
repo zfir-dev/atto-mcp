@@ -3,6 +3,7 @@
 	import Hero from '#lib/components/Hero.svelte';
 	import Features from '#lib/components/Features.svelte';
 	import HowItWorks from '#lib/components/HowItWorks.svelte';
+	import Screenshots from '#lib/components/Screenshots.svelte';
 	import QuickStart from '#lib/components/QuickStart.svelte';
 	import Faq from '#lib/components/Faq.svelte';
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
@@ -21,6 +22,7 @@
 		<Hero />
 		<Features />
 		<HowItWorks />
+		<Screenshots />
 		<QuickStart />
 		<Faq />
 	</main>

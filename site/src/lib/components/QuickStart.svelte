@@ -3,7 +3,7 @@
 	import { configSnippet, docsUrl, initCommand, mcpServersSnippet, uiCommand } from '#lib/content.js';
 </script>
 
-<section id="quick-start" class="scroll-mt-20 bg-gray-50 dark:bg-gray-800/50">
+<section id="quick-start" class="scroll-mt-20 bg-white dark:bg-gray-900">
 	<div class="mx-auto max-w-3xl px-4 py-16 sm:py-20">
 		<h2 class="mb-4 text-center text-3xl font-bold tracking-tight text-gray-900 dark:text-white">Quick start</h2>
 		<p class="mb-10 text-center text-lg text-gray-600 dark:text-gray-400">Nothing to install first: <code>npx</code> fetches Atto the first time you run it.</p>
