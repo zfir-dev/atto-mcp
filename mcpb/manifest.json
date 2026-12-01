@@ -1,0 +1,63 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.3.schema.json",
+  "manifest_version": "0.3",
+  "name": "atto-mcp",
+  "display_name": "Atto",
+  "version": "0.1.3",
+  "description": "Audit log, approvals and undo for AI agents: an MCP proxy that records every tool call.",
+  "long_description": "Atto sits between your agent and its MCP servers. Every tool call goes into a tamper-evident, hash-chained log. Rules can deny a tool or hold it until you approve it, secrets are redacted before they are stored, and many actions can be undone or replayed from the dashboard (`atto-mcp ui`).\n\nPick your own `atto.config.json` to proxy your real servers. Leave it empty to try the built-in demo: a made-up notes server where deleting is denied and sharing needs approval. Demo state lives in `~/.atto-mcp/demo`.",
+  "author": {
+    "name": "Zafir",
+    "url": "https://github.com/zfir"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zfir-dev/atto-mcp"
+  },
+  "homepage": "https://atto-mcp.zfir.dev",
+  "documentation": "https://github.com/zfir-dev/atto-mcp#readme",
+  "support": "https://github.com/zfir-dev/atto-mcp/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "ATTO_CONFIG": "${user_config.config_file}",
+        "ATTO_ALERT_SECRET": "${user_config.alert_secret}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "list_notes", "description": "Demo: list all notes" },
+    { "name": "create_note", "description": "Demo: create a note (logged, undoable)" },
+    { "name": "search_notes", "description": "Demo: search notes" },
+    { "name": "delete_note", "description": "Demo: delete a note (denied by the demo rules)" },
+    { "name": "share_note", "description": "Demo: share a note (waits for your approval)" },
+    { "name": "unshare_note", "description": "Demo: stop sharing a note" }
+  ],
+  "tools_generated": true,
+  "keywords": ["mcp", "proxy", "audit-log", "approvals", "undo", "agents", "security"],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": { "node": ">=22.13" }
+  },
+  "user_config": {
+    "config_file": {
+      "type": "file",
+      "title": "Atto config file",
+      "description": "Your atto.config.json (make one with `npx -y atto-mcp init`). Leave empty to run the built-in demo.",
+      "required": false
+    },
+    "alert_secret": {
+      "type": "string",
+      "title": "Alert secret",
+      "description": "Optional. Same value as ATTO_ALERT_SECRET for `atto-mcp ui`, used to sign approve/undo links in alerts.",
+      "sensitive": true,
+      "required": false
+    }
+  }
+}

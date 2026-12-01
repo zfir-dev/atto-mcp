@@ -1,6 +1,6 @@
 {
   "name": "atto-mcp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "mcpName": "io.github.zfir-dev/atto-mcp",
   "description": "A security camera with a rewind button for your AI agent: an MCP proxy that logs every tool call in a tamper-evident log, blocks or holds risky calls for approval, and can undo them.",
   "keywords": [
@@ -43,7 +43,9 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "demo": "npm run build && node dist/cli.js seed-demo -c examples/atto.config.json && node dist/cli.js ui -c examples/atto.config.json",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+    "prepublishOnly": "npm run typecheck && npm test && npm run build",
+    "bundle": "node scripts/bundle.mjs",
+    "bundle:check": "node scripts/check-bundle.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

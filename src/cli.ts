@@ -15,6 +15,7 @@ import { attachAlerts } from "./alerts.js";
 import { planUndo, undoEntry, UndoError } from "./undo.js";
 import { VERSION } from "./version.js";
 import { DEFAULT_CONFIG_FILE, initConfig, InitError } from "./init.js";
+import { demoDir, writeDemoConfig } from "./demo/config.js";
 
 const err = (msg: string) => process.stderr.write(msg + "\n");
 
@@ -32,8 +33,8 @@ const program = new Command()
   .version(VERSION)
   .option("-c, --config <path>", "path to atto.config.json (or set ATTO_CONFIG)", defaultConfigPath());
 
-const open = () => {
-  const config = loadConfig(program.opts().config);
+const open = (configPath: string = program.opts().config) => {
+  const config = loadConfig(configPath);
   const store = new AttoStore(config.dbPath);
   const anchorer = attachAnchor(store, { filePath: config.anchorPath, webhook: config.anchor.webhook });
   const alerts = attachAlerts(store, config);
@@ -51,8 +52,14 @@ program
   .option("--host <host>", "HTTP interface to bind", "127.0.0.1")
   .option("--token-env <name>", "environment variable holding the bearer token agents must send", "ATTO_PROXY_TOKEN")
   .option("--allow-host <host...>", "extra Host header names to accept (e.g. a tunnel hostname)")
-  .action(async (o: { session?: string; http?: boolean; port: string; host: string; tokenEnv: string; allowHost?: string[] }) => {
-    const { config, store, background } = open();
+  .option("--demo", "ignore --config and proxy the built-in demo notes server (state in $ATTO_DEMO_DIR or ~/.atto-mcp/demo)")
+  .action(async (o: { session?: string; http?: boolean; port: string; host: string; tokenEnv: string; allowHost?: string[]; demo?: boolean }) => {
+    let configPath: string | undefined;
+    if (o.demo) {
+      configPath = writeDemoConfig(demoDir());
+      err(`[atto-mcp] demo mode: proxying the made-up acme-notes server; config ${configPath}`);
+    }
+    const { config, store, background } = open(configPath);
     let token: string | undefined;
     if (o.http) {
       token = process.env[o.tokenEnv];
